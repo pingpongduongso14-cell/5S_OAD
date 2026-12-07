@@ -3,10 +3,13 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
-
 export default defineConfig(() => {
   return {
     base: '/5S_OAD/',
+    server: {
+port: 3000,
+host: '0.0.0.0',
+},
     base: process.env.VITE_BASE_PATH || (process.env.GITHUB_ACTIONS ? '/5S_OAD/' : '/'),
     plugins: [
       react(),
