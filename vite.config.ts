@@ -6,7 +6,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    base: '/pingpongduongso14-cell/5S_OAD/',
+    base: '/5S_OAD/',
     base: process.env.VITE_BASE_PATH || (process.env.GITHUB_ACTIONS ? './' : '/'),
     plugins: [
       react(),
