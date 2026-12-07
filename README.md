@@ -6,9 +6,10 @@
 
 Repository đã cấu hình sẵn workflow tự động tại `.github/workflows/deploy-pages.yml`.
 
-1. Tạo repository mới trên GitHub (ví dụ: `5S_OAD`) và đẩy mã nguồn lên nhánh `main` (hoặc dùng nút **Save to GitHub** trực tiếp trên thanh công cụ AI Studio).
+1. Tạo repository **Public** trên GitHub (ví dụ: `5S_OAD` — lưu ý tài khoản GitHub Free yêu cầu repository ở chế độ Public để bật GitHub Pages) và đẩy mã nguồn lên nhánh `main` (hoặc dùng nút **Save to GitHub** trực tiếp trên thanh công cụ AI Studio).
 2. Vào **Settings → Pages → Build and deployment → Source** và chọn **GitHub Actions**.
-3. Sau khi workflow chạy xong (khoảng 1–2 phút), ứng dụng sẽ hoạt động tại:
+3. Nếu gặp lỗi `403` khi deploy, vào **Settings → Actions → General → Workflow permissions** chọn **Read and write permissions** (và kiểm tra **Settings → Environments → github-pages** cho phép triển khai từ nhánh `main`).
+4. Sau khi workflow chạy xong (khoảng 1–2 phút), ứng dụng sẽ hoạt động tại:
    `https://<ten-tai-khoan-github>.github.io/5S_OAD/`
 
 ## 2. Cấu hình đăng nhập Google cho tên miền GitHub Pages (Bắt buộc)

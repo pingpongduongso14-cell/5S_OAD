@@ -15,9 +15,12 @@ export const SCOPES = [
 export const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 
-const provider = new GoogleAuthProvider();
+const basicProvider = new GoogleAuthProvider();
+basicProvider.setCustomParameters({ prompt: 'select_account' });
+
+const sheetsProvider = new GoogleAuthProvider();
 for (const scope of SCOPES) {
-  provider.addScope(scope);
+  sheetsProvider.addScope(scope);
 }
 
 // Flag to indicate if a sign-in popup flow is currently in progress.
@@ -51,11 +54,7 @@ export function initAuth(
 export async function signInForAppAccess(): Promise<{ user: User; accessToken: string | null }> {
   try {
     isSigningIn = true;
-    const result = await signInWithPopup(auth, provider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (credential?.accessToken) {
-      cachedAccessToken = credential.accessToken;
-    }
+    const result = await signInWithPopup(auth, basicProvider);
     return { user: result.user, accessToken: cachedAccessToken };
   } finally {
     isSigningIn = false;
@@ -65,7 +64,7 @@ export async function signInForAppAccess(): Promise<{ user: User; accessToken: s
 export async function googleSignIn(): Promise<{ user: User; accessToken: string }> {
   try {
     isSigningIn = true;
-    const result = await signInWithPopup(auth, provider);
+    const result = await signInWithPopup(auth, sheetsProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('Không thể lấy mã truy cập Google Sheets từ phiên đăng nhập.');
