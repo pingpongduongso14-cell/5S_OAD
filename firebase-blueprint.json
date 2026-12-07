@@ -1,0 +1,381 @@
+{
+  "entities": {
+    "AuthorizedUser": {
+      "title": "AuthorizedUser",
+      "description": "An email account granted or revoked login access to the 5S Hygiene Tracking System with an assigned RBAC role.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Normalized lowercase Google email address of the user.",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the authorized staff member.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "department": {
+          "type": "string",
+          "description": "Department or Lab assigned to the user.",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "auditor", "viewer"],
+          "description": "Access role controlling permissions in the app."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "revoked"],
+          "description": "Whether the account currently has active login access."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note from the administrator.",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "assignedAreaIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "List of area IDs assigned to an auditor (Nhân sự thực hiện 5S) for scoped BHVS 002/1 and evidence operations."
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator who created this record.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when login permission was granted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last permission update."
+        }
+      },
+      "required": [
+        "email",
+        "displayName",
+        "department",
+        "role",
+        "status",
+        "note",
+        "grantedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "A login access request submitted by a verified Google user who is not yet authorized.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the requester (must match document ID).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google email of the requester.",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Full name provided by the requester.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "department": {
+          "type": "string",
+          "description": "Department or Lab of the requester.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "reason": {
+          "type": "string",
+          "description": "Reason for requesting access to the 5S system.",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Review status of the access request."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the request was submitted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest status update."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "department",
+        "reason",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FiveSArea": {
+      "title": "FiveSArea",
+      "description": "A monitored 5S area (e.g. KV-01 to KV-19) synchronized across authorized users.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Area code (e.g. KV-01).",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "name": {
+          "type": "string",
+          "description": "Area display name.",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "department": {
+          "type": "string",
+          "description": "Lab or department owning the area.",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "supervisor": {
+          "type": "string",
+          "description": "Primary supervisor responsible for the area.",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the last editor.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": ["code", "name", "department", "supervisor", "updatedBy", "updatedAt"]
+    },
+    "FiveSItem": {
+      "title": "FiveSItem",
+      "description": "A 5S checklist item assigned to a specific area.",
+      "type": "object",
+      "properties": {
+        "areaId": {
+          "type": "string",
+          "description": "Identifier of the parent area.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "frequency": {
+          "type": "string",
+          "enum": ["daily", "weekly", "monthly"],
+          "description": "Inspection frequency."
+        },
+        "equipment": {
+          "type": "string",
+          "description": "Equipment or location description.",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "assignee": {
+          "type": "string",
+          "description": "Person responsible for performing the item.",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the last editor.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": ["areaId", "frequency", "equipment", "assignee", "updatedBy", "updatedAt"]
+    },
+    "FiveSMonthlyRecord": {
+      "title": "FiveSMonthlyRecord",
+      "description": "Monthly 5S inspection checks, personnel sign-off metadata, and evidence metadata for one (monthKey, areaId) slice.",
+      "type": "object",
+      "properties": {
+        "monthKey": {
+          "type": "string",
+          "description": "Month identifier in YYYY-MM format.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "areaId": {
+          "type": "string",
+          "description": "Identifier of the monitored area.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "checks": {
+          "type": "object",
+          "description": "Native map of itemId -> dayNumberString -> boolean check status."
+        },
+        "personnel": {
+          "type": "object",
+          "description": "Personnel sign-off map with teamLeader, inspector, and approver."
+        },
+        "evidenceMeta": {
+          "type": "object",
+          "description": "Compact evidence metadata map (captions, confirmer, capturedAt, notes) without raw image blobs."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the last editor.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": ["monthKey", "areaId", "checks", "personnel", "evidenceMeta", "updatedBy", "updatedAt"]
+    },
+    "FiveSBackup": {
+      "title": "FiveSBackup",
+      "description": "An immutable cloud backup snapshot of the 5S workspace catalog and monthly inspection data.",
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "Human-readable label for the backup snapshot.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Active month when the snapshot was captured.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "areaCount": {
+          "type": "integer",
+          "description": "Number of areas in this snapshot."
+        },
+        "itemCount": {
+          "type": "integer",
+          "description": "Number of checklist items in this snapshot."
+        },
+        "recordCount": {
+          "type": "integer",
+          "description": "Number of monthly area records in this snapshot."
+        },
+        "areas": {
+          "type": "object",
+          "description": "Native map of areaId -> area fields."
+        },
+        "items": {
+          "type": "object",
+          "description": "Native map of itemId -> item fields."
+        },
+        "records": {
+          "type": "object",
+          "description": "Native map of recordId -> monthly checks, personnel, evidenceMeta, and updatedAtIso."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who created the backup.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "description": "Display name of the user who created the backup (non-PII).",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the backup snapshot was created."
+        }
+      },
+      "required": [
+        "label",
+        "monthKey",
+        "areaCount",
+        "itemCount",
+        "recordCount",
+        "areas",
+        "items",
+        "records",
+        "createdBy",
+        "createdByName",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/authorizedUsers/{emailKey}": {
+      "schema": { "$ref": "#/entities/AuthorizedUser" },
+      "description": "Authorized user accounts indexed by deterministic normalized email key; readable by the owning verified user or admins, writable strictly by admins."
+    },
+    "/accessRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "Pending and reviewed login access requests indexed by requester UID; creatable by verified users for themselves, reviewable strictly by admins."
+    },
+    "/fiveSAreas/{areaId}": {
+      "schema": { "$ref": "#/entities/FiveSArea" },
+      "description": "Shared 5S monitored areas readable by active authorized users and writable strictly by admins."
+    },
+    "/fiveSItems/{itemId}": {
+      "schema": { "$ref": "#/entities/FiveSItem" },
+      "description": "Shared 5S checklist items readable by active authorized users and writable strictly by admins."
+    },
+    "/fiveSMonthlyRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/FiveSMonthlyRecord" },
+      "description": "Shared monthly 5S inspection records keyed by YYYY-MM__areaId; readable by active authorized users, fully writable by admins, scoped to checks and evidenceMeta for active auditors on their assignedAreaIds, and deletable strictly by admins."
+    },
+    "/fiveSBackups/{backupId}": {
+      "schema": { "$ref": "#/entities/FiveSBackup" },
+      "description": "Immutable cloud backup snapshots of 5S workspace state; readable by active authorized users, creatable and deletable strictly by admins."
+    }
+  }
+}

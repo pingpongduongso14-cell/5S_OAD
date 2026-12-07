@@ -1,0 +1,6 @@
+{
+  "name": "Hệ Thống Theo Dõi Vệ Sinh 5S (BHVS 002/1)",
+  "description": "Hệ thống quản lý, chấm điểm vệ sinh 5S định kỳ, quản trị danh mục khu vực, lưu trữ minh chứng Trước/Sau 5S và đồng bộ dữ liệu JSON theo biểu mẫu BHVS 002/1.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

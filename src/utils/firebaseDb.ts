@@ -1,0 +1,794 @@
+import {
+  Timestamp,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getFirestore,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+  type DocumentData,
+} from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import type { Area, ChecklistItem, FiveSState } from '../types/fiveS';
+import {
+  buildCloudBackupPayload,
+  sanitizeAreaPayload,
+  sanitizeChecksMap,
+  sanitizeDocId,
+  sanitizeEvidenceMetaPayload,
+  sanitizeItemPayload,
+  sanitizePersonnelPayload,
+  stateToCloudDocuments,
+  toFirestoreRecordId,
+  type CloudAreaPayload,
+  type CloudBackupSnapshot,
+  type CloudItemPayload,
+  type CloudMonthlyRecordPayload,
+  type CloudWorkspaceDocuments,
+} from './cloudSyncLogic';
+import { createStorageKey } from './fiveSLogic';
+import { app, auth } from './googleAuth';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  emailToDocId,
+  normalizeEmail,
+  sanitizeAssignedAreaIds,
+  type AccessRequestInput,
+  type AccessRequestRecord,
+  type AuthorizedUserInput,
+  type AuthorizedUserRecord,
+  type RequestStatus,
+  type UserRole,
+} from './rbacLogic';
+
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null,
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+
+void testConnection();
+
+function formatTimestamp(value: unknown): string | undefined {
+  if (value instanceof Timestamp) {
+    return value.toDate().toISOString();
+  }
+  if (typeof value === 'string') {
+    return value;
+  }
+  return undefined;
+}
+
+function mapAuthorizedUser(id: string, data: DocumentData): AuthorizedUserRecord {
+  return {
+    id,
+    email: String(data.email ?? ''),
+    displayName: String(data.displayName ?? ''),
+    department: String(data.department ?? ''),
+    role: (data.role as UserRole) ?? 'viewer',
+    status: data.status === 'revoked' ? 'revoked' : 'active',
+    note: String(data.note ?? ''),
+    assignedAreaIds: sanitizeAssignedAreaIds(data.assignedAreaIds),
+    grantedBy: String(data.grantedBy ?? ''),
+    createdAt: formatTimestamp(data.createdAt),
+    updatedAt: formatTimestamp(data.updatedAt),
+  };
+}
+
+function mapAccessRequest(id: string, data: DocumentData): AccessRequestRecord {
+  return {
+    id,
+    uid: String(data.uid ?? id),
+    email: String(data.email ?? ''),
+    displayName: String(data.displayName ?? ''),
+    department: String(data.department ?? ''),
+    reason: String(data.reason ?? ''),
+    status:
+      data.status === 'approved' || data.status === 'rejected'
+        ? data.status
+        : 'pending',
+    createdAt: formatTimestamp(data.createdAt),
+    updatedAt: formatTimestamp(data.updatedAt),
+  };
+}
+
+export async function ensureBootstrappedAdminRecord(uid: string, displayName?: string | null): Promise<void> {
+  const emailKey = emailToDocId(BOOTSTRAPPED_ADMIN_EMAIL);
+  const path = `authorizedUsers/${emailKey}`;
+  const ref = doc(db, 'authorizedUsers', emailKey);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        email: BOOTSTRAPPED_ADMIN_EMAIL,
+        displayName: (displayName?.trim() || 'Quản trị viên hệ thống').slice(0, 100),
+        department: 'Ban Quản lý 5S',
+        role: 'admin',
+        status: 'active',
+        note: 'Tài khoản quản trị viên gốc',
+        assignedAreaIds: [],
+        grantedBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeOwnAuthorization(
+  email: string,
+  onData: (record: AuthorizedUserRecord | null) => void,
+  onError: (err: Error) => void,
+): () => void {
+  const emailKey = emailToDocId(email);
+  const path = `authorizedUsers/${emailKey}`;
+  const ref = doc(db, 'authorizedUsers', emailKey);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+      } else {
+        onData(mapAuthorizedUser(snap.id, snap.data()));
+      }
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    },
+  );
+}
+
+export async function fetchOwnAuthorizationOnce(email: string): Promise<AuthorizedUserRecord | null> {
+  const emailKey = emailToDocId(email);
+  const path = `authorizedUsers/${emailKey}`;
+  try {
+    const snap = await getDocFromServer(doc(db, 'authorizedUsers', emailKey));
+    if (!snap.exists()) return null;
+    return mapAuthorizedUser(snap.id, snap.data());
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export function subscribeAuthorizedUsers(
+  onData: (records: AuthorizedUserRecord[]) => void,
+  onError: (err: Error) => void,
+): () => void {
+  const path = 'authorizedUsers';
+  const q = query(collection(db, 'authorizedUsers'), orderBy('updatedAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((item) => mapAuthorizedUser(item.id, item.data()));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    },
+  );
+}
+
+export async function createOrUpdateAuthorizedUser(
+  input: AuthorizedUserInput,
+  adminUid: string,
+): Promise<void> {
+  const normalizedEmail = normalizeEmail(input.email);
+  const emailKey = emailToDocId(normalizedEmail);
+  const path = `authorizedUsers/${emailKey}`;
+  const ref = doc(db, 'authorizedUsers', emailKey);
+  const safeAreas =
+    input.role === 'auditor' ? sanitizeAssignedAreaIds(input.assignedAreaIds) : [];
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        displayName: input.displayName,
+        department: input.department,
+        role: input.role,
+        status: input.status,
+        note: input.note,
+        assignedAreaIds: safeAreas,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        email: normalizedEmail,
+        displayName: input.displayName,
+        department: input.department,
+        role: input.role,
+        status: input.status,
+        note: input.note,
+        assignedAreaIds: safeAreas,
+        grantedBy: adminUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function updateAuthorizedUserFields(
+  email: string,
+  updates: Pick<
+    AuthorizedUserInput,
+    'displayName' | 'department' | 'role' | 'status' | 'note' | 'assignedAreaIds'
+  >,
+): Promise<void> {
+  const emailKey = emailToDocId(email);
+  const path = `authorizedUsers/${emailKey}`;
+  const safeAreas =
+    updates.role === 'auditor' ? sanitizeAssignedAreaIds(updates.assignedAreaIds) : [];
+  try {
+    await updateDoc(doc(db, 'authorizedUsers', emailKey), {
+      displayName: updates.displayName,
+      department: updates.department,
+      role: updates.role,
+      status: updates.status,
+      note: updates.note,
+      assignedAreaIds: safeAreas,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteAuthorizedUserRecord(email: string): Promise<void> {
+  const emailKey = emailToDocId(email);
+  const path = `authorizedUsers/${emailKey}`;
+  try {
+    await deleteDoc(doc(db, 'authorizedUsers', emailKey));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeOwnAccessRequest(
+  uid: string,
+  onData: (record: AccessRequestRecord | null) => void,
+  onError: (err: Error) => void,
+): () => void {
+  const path = `accessRequests/${uid}`;
+  const ref = doc(db, 'accessRequests', uid);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+      } else {
+        onData(mapAccessRequest(snap.id, snap.data()));
+      }
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    },
+  );
+}
+
+export function subscribeAccessRequests(
+  onData: (records: AccessRequestRecord[]) => void,
+  onError: (err: Error) => void,
+): () => void {
+  const path = 'accessRequests';
+  const q = query(collection(db, 'accessRequests'), orderBy('updatedAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((item) => mapAccessRequest(item.id, item.data()));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    },
+  );
+}
+
+export async function submitOwnAccessRequest(
+  uid: string,
+  email: string,
+  input: AccessRequestInput,
+): Promise<void> {
+  const path = `accessRequests/${uid}`;
+  const ref = doc(db, 'accessRequests', uid);
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        displayName: input.displayName,
+        department: input.department,
+        reason: input.reason,
+        status: 'pending',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        uid,
+        email: normalizeEmail(email),
+        displayName: input.displayName,
+        department: input.department,
+        reason: input.reason,
+        status: 'pending',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function reviewAccessRequest(
+  request: AccessRequestRecord,
+  decision: Exclude<RequestStatus, 'pending'>,
+  assignedRole: UserRole,
+  adminUid: string,
+  assignedAreaIds: string[] = [],
+): Promise<void> {
+  const reqRef = doc(db, 'accessRequests', request.id);
+  const path = `accessRequests/${request.id}`;
+  const safeAreas =
+    assignedRole === 'auditor' ? sanitizeAssignedAreaIds(assignedAreaIds) : [];
+  try {
+    if (decision === 'rejected') {
+      await updateDoc(reqRef, {
+        status: 'rejected',
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    const emailKey = emailToDocId(request.email);
+    const userRef = doc(db, 'authorizedUsers', emailKey);
+    const existingUser = await getDoc(userRef);
+
+    const batch = writeBatch(db);
+    batch.update(reqRef, {
+      status: 'approved',
+      updatedAt: serverTimestamp(),
+    });
+
+    if (existingUser.exists()) {
+      batch.update(userRef, {
+        displayName: request.displayName,
+        department: request.department,
+        role: assignedRole,
+        status: 'active',
+        note: request.reason || 'Phê duyệt từ yêu cầu đăng nhập',
+        assignedAreaIds: safeAreas,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(userRef, {
+        email: normalizeEmail(request.email),
+        displayName: request.displayName,
+        department: request.department,
+        role: assignedRole,
+        status: 'active',
+        note: request.reason || 'Phê duyệt từ yêu cầu đăng nhập',
+        assignedAreaIds: safeAreas,
+        grantedBy: adminUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteAccessRequestRecord(requestId: string): Promise<void> {
+  const path = `accessRequests/${requestId}`;
+  try {
+    await deleteDoc(doc(db, 'accessRequests', requestId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 5S Shared Workspace Cloud Sync & Immutable Backup Snapshots
+// ---------------------------------------------------------------------------
+
+async function commitBatchedOps(
+  ops: Array<(batch: ReturnType<typeof writeBatch>) => void>,
+): Promise<void> {
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    const slice = ops.slice(i, i + CHUNK_SIZE);
+    for (const op of slice) {
+      op(batch);
+    }
+    await batch.commit();
+  }
+}
+
+export async function fetchFiveSWorkspaceOnce(): Promise<CloudWorkspaceDocuments> {
+  try {
+    const [areasSnap, itemsSnap, recordsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'fiveSAreas'), limit(200))),
+      getDocs(query(collection(db, 'fiveSItems'), limit(1000))),
+      getDocs(query(collection(db, 'fiveSMonthlyRecords'), limit(300))),
+    ]);
+
+    const areas: Record<string, CloudAreaPayload> = {};
+    for (const d of areasSnap.docs) {
+      const data = d.data();
+      areas[d.id] = {
+        code: String(data.code ?? ''),
+        name: String(data.name ?? ''),
+        department: String(data.department ?? ''),
+        supervisor: String(data.supervisor ?? ''),
+      };
+    }
+
+    const items: Record<string, CloudItemPayload> = {};
+    for (const d of itemsSnap.docs) {
+      const data = d.data();
+      items[d.id] = {
+        areaId: String(data.areaId ?? ''),
+        frequency:
+          data.frequency === 'weekly' || data.frequency === 'monthly'
+            ? data.frequency
+            : 'daily',
+        equipment: String(data.equipment ?? ''),
+        assignee: String(data.assignee ?? ''),
+      };
+    }
+
+    const records: Record<string, CloudMonthlyRecordPayload & { updatedAtIso: string }> = {};
+    for (const d of recordsSnap.docs) {
+      const data = d.data();
+      records[d.id] = {
+        monthKey: String(data.monthKey ?? ''),
+        areaId: String(data.areaId ?? ''),
+        checks: sanitizeChecksMap(data.checks),
+        personnel: sanitizePersonnelPayload(data.personnel),
+        evidenceMeta: sanitizeEvidenceMetaPayload(data.evidenceMeta),
+        updatedAtIso: formatTimestamp(data.updatedAt) ?? '',
+      };
+    }
+
+    return { areas, items, records };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'fiveSAreas');
+  }
+}
+
+export async function pushFullWorkspaceToCloud(state: FiveSState, uid: string): Promise<void> {
+  const path = 'fiveSAreas';
+  try {
+    const cloudDocs = stateToCloudDocuments(state);
+
+    // 1. Upsert all areas first so fiveSItems existsAfter(fiveSAreas/areaId) always succeeds
+    const areaOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    for (const [areaId, payload] of Object.entries(cloudDocs.areas)) {
+      const ref = doc(db, 'fiveSAreas', areaId);
+      areaOps.push((batch) => {
+        batch.set(ref, {
+          ...payload,
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }
+    await commitBatchedOps(areaOps);
+
+    // 2. Upsert items & monthly records
+    const detailOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    for (const [itemId, payload] of Object.entries(cloudDocs.items)) {
+      const ref = doc(db, 'fiveSItems', itemId);
+      detailOps.push((batch) => {
+        batch.set(ref, {
+          ...payload,
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }
+    for (const [recordId, payload] of Object.entries(cloudDocs.records)) {
+      const ref = doc(db, 'fiveSMonthlyRecords', recordId);
+      detailOps.push((batch) => {
+        batch.set(ref, {
+          monthKey: payload.monthKey,
+          areaId: payload.areaId,
+          checks: payload.checks,
+          personnel: payload.personnel,
+          evidenceMeta: payload.evidenceMeta,
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }
+    await commitBatchedOps(detailOps);
+
+    // 3. Prune deleted items & areas that are no longer in current state
+    const [existingAreasSnap, existingItemsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'fiveSAreas'), limit(200))),
+      getDocs(query(collection(db, 'fiveSItems'), limit(1000))),
+    ]);
+
+    const deleteOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    for (const d of existingItemsSnap.docs) {
+      if (!(d.id in cloudDocs.items)) {
+        deleteOps.push((batch) => batch.delete(doc(db, 'fiveSItems', d.id)));
+      }
+    }
+    for (const d of existingAreasSnap.docs) {
+      if (!(d.id in cloudDocs.areas)) {
+        deleteOps.push((batch) => batch.delete(doc(db, 'fiveSAreas', d.id)));
+      }
+    }
+    if (deleteOps.length > 0) {
+      await commitBatchedOps(deleteOps);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function upsertCloudArea(area: Area, uid: string): Promise<void> {
+  const safeId = sanitizeDocId(area.id, 'area');
+  const path = `fiveSAreas/${safeId}`;
+  try {
+    await setDoc(doc(db, 'fiveSAreas', safeId), {
+      ...sanitizeAreaPayload(area),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCloudAreaAndItems(areaId: string, itemIds: string[]): Promise<void> {
+  const safeAreaId = sanitizeDocId(areaId, 'area');
+  const path = `fiveSAreas/${safeAreaId}`;
+  try {
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    for (const itemId of itemIds) {
+      const safeItemId = sanitizeDocId(itemId, 'item');
+      ops.push((batch) => batch.delete(doc(db, 'fiveSItems', safeItemId)));
+    }
+    ops.push((batch) => batch.delete(doc(db, 'fiveSAreas', safeAreaId)));
+    await commitBatchedOps(ops);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertCloudItem(item: ChecklistItem, uid: string): Promise<void> {
+  const safeId = sanitizeDocId(item.id, 'item');
+  const path = `fiveSItems/${safeId}`;
+  try {
+    await setDoc(doc(db, 'fiveSItems', safeId), {
+      ...sanitizeItemPayload(item),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCloudItem(itemId: string): Promise<void> {
+  const safeId = sanitizeDocId(itemId, 'item');
+  const path = `fiveSItems/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'fiveSItems', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertCloudMonthlyRecord(
+  state: FiveSState,
+  monthKey: string,
+  areaId: string,
+  uid: string,
+  isAdminUser = true,
+): Promise<void> {
+  const safeAreaId = sanitizeDocId(areaId, 'area');
+  const recordId = toFirestoreRecordId(monthKey, safeAreaId);
+  if (!recordId) return;
+  const storageKey = createStorageKey(monthKey, areaId);
+  const path = `fiveSMonthlyRecords/${recordId}`;
+  const ref = doc(db, 'fiveSMonthlyRecords', recordId);
+  const checks = sanitizeChecksMap(state.checks[storageKey]);
+  const evidenceMeta = sanitizeEvidenceMetaPayload(state.evidence[storageKey]);
+  try {
+    if (isAdminUser) {
+      await setDoc(ref, {
+        monthKey,
+        areaId: safeAreaId,
+        checks,
+        personnel: sanitizePersonnelPayload(state.personnel[storageKey]),
+        evidenceMeta,
+        updatedBy: uid,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    // Scoped auditor path: update checks + evidenceMeta only (never mutate personnel)
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        checks,
+        evidenceMeta,
+        updatedBy: uid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        monthKey,
+        areaId: safeAreaId,
+        checks,
+        personnel: { teamLeader: '', inspector: '', approver: '' },
+        evidenceMeta,
+        updatedBy: uid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+function mapCloudBackup(id: string, data: DocumentData): CloudBackupSnapshot {
+  return {
+    id,
+    label: String(data.label ?? 'Bản sao lưu 5S'),
+    monthKey: String(data.monthKey ?? '2026-12'),
+    areaCount: Number(data.areaCount ?? 0),
+    itemCount: Number(data.itemCount ?? 0),
+    recordCount: Number(data.recordCount ?? 0),
+    areas: (data.areas as Record<string, CloudAreaPayload>) ?? {},
+    items: (data.items as Record<string, CloudItemPayload>) ?? {},
+    records:
+      (data.records as Record<string, CloudMonthlyRecordPayload & { updatedAtIso: string }>) ?? {},
+    createdBy: String(data.createdBy ?? ''),
+    createdByName: String(data.createdByName ?? 'Quản trị viên'),
+    createdAt: formatTimestamp(data.createdAt),
+  };
+}
+
+export async function fetchCloudBackups(maxCount = 20): Promise<CloudBackupSnapshot[]> {
+  const path = 'fiveSBackups';
+  try {
+    const q = query(
+      collection(db, 'fiveSBackups'),
+      orderBy('createdAt', 'desc'),
+      limit(maxCount),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => mapCloudBackup(d.id, d.data()));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createCloudBackupSnapshot(
+  state: FiveSState,
+  monthKey: string,
+  label: string,
+  uid: string,
+  createdByName: string,
+): Promise<CloudBackupSnapshot> {
+  const backupId = `backup_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const path = `fiveSBackups/${backupId}`;
+  const payload = buildCloudBackupPayload(state, monthKey, label, uid, createdByName);
+  try {
+    await setDoc(doc(db, 'fiveSBackups', backupId), {
+      ...payload,
+      createdAt: serverTimestamp(),
+    });
+    return {
+      id: backupId,
+      ...payload,
+      createdAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteCloudBackupSnapshot(backupId: string): Promise<void> {
+  const safeId = sanitizeDocId(backupId, 'backup');
+  const path = `fiveSBackups/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'fiveSBackups', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

@@ -1,0 +1,1333 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
+import { ClipboardCheck, Eye, Menu, Printer } from 'lucide-react';
+import { AccessControlView } from './components/AccessControlView';
+import { ArchiveView } from './components/ArchiveView';
+import { BhvsSheetView } from './components/BhvsSheetView';
+import { DashboardView } from './components/DashboardView';
+import { DataCatalogView } from './components/DataCatalogView';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { EvidenceView } from './components/EvidenceView';
+import { GoogleSheetsView } from './components/GoogleSheetsView';
+import { LoginGate } from './components/LoginGate';
+import { AreaModal, ItemModal } from './components/Modals';
+import { Sidebar } from './components/Sidebar';
+import { SopGuideView } from './components/SopGuideView';
+import { DEFAULT_MONTH_KEY, DEFAULT_SELECTED_DAY } from './data/seedData';
+import type {
+  Area,
+  ChecklistItem,
+  EvidenceEntry,
+  FiveSState,
+  Frequency,
+  PersonnelMeta,
+  TabId,
+} from './types/fiveS';
+import {
+  buildCloudBackupPayload,
+  cloudDocumentsToState,
+  restoreStateFromBackup,
+  type CloudBackupSnapshot,
+} from './utils/cloudSyncLogic';
+import {
+  createCloudBackupSnapshot,
+  createOrUpdateAuthorizedUser,
+  deleteAccessRequestRecord,
+  deleteAuthorizedUserRecord,
+  deleteCloudAreaAndItems,
+  deleteCloudBackupSnapshot,
+  deleteCloudItem,
+  ensureBootstrappedAdminRecord,
+  fetchCloudBackups,
+  fetchFiveSWorkspaceOnce,
+  fetchOwnAuthorizationOnce,
+  pushFullWorkspaceToCloud,
+  reviewAccessRequest,
+  submitOwnAccessRequest,
+  subscribeAccessRequests,
+  subscribeAuthorizedUsers,
+  subscribeOwnAccessRequest,
+  subscribeOwnAuthorization,
+  updateAuthorizedUserFields,
+  upsertCloudArea,
+  upsertCloudItem,
+  upsertCloudMonthlyRecord,
+} from './utils/firebaseDb';
+import {
+  computeSystemCompliance,
+  createStorageKey,
+  formatMonthLabel,
+  sortAreasByCode,
+} from './utils/fiveSLogic';
+import {
+  googleSignIn,
+  initAuth,
+  logout,
+  signInForAppAccess,
+  subscribeAuthUser,
+} from './utils/googleAuth';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  canEditFiveS,
+  canManageAccess,
+  canManageCatalog,
+  canOperateAreaFiveS,
+  canUploadAreaEvidence,
+  emailToDocId,
+  isBootstrappedAdminEmail,
+  normalizeEmail,
+  resolveEffectiveAccess,
+  type AccessRequestInput,
+  type AccessRequestRecord,
+  type AuthorizedUserInput,
+  type AuthorizedUserRecord,
+  type RequestStatus,
+  type UserRole,
+} from './utils/rbacLogic';
+import {
+  loadFiveSState,
+  resetFiveSState,
+  sanitizeFiveSState,
+  saveFiveSState,
+} from './utils/storage';
+
+const TAB_TITLES: Record<TabId, { sheet: string; title: string }> = {
+  dashboard: { sheet: 'DASHBOARD', title: 'Bảng điều khiển' },
+  bhvs: { sheet: 'BHVS 002/1', title: 'Phiếu theo dõi 5S' },
+  data: { sheet: 'DATA', title: 'Danh mục dữ liệu' },
+  evidence: { sheet: 'MINH CHỨNG 5S', title: 'Ảnh minh chứng 5S' },
+  archive: { sheet: 'LƯU TRỮ 5S', title: 'Sao lưu & Xuất bản' },
+  sheets: { sheet: 'GOOGLE SHEETS', title: 'Đồng bộ Google Sheets' },
+  access: { sheet: 'PHÂN QUYỀN', title: 'Phân quyền đăng nhập' },
+  guide: { sheet: 'HƯỚNG DẪN', title: 'Quy trình hướng dẫn' },
+};
+
+const PREVIEW_AUDITOR_AREAS = ['area-line-a', 'area-qc-lab'];
+
+const PREVIEW_USERS_SEED: AuthorizedUserRecord[] = [
+  {
+    id: emailToDocId(BOOTSTRAPPED_ADMIN_EMAIL),
+    email: BOOTSTRAPPED_ADMIN_EMAIL,
+    displayName: 'Quản trị hệ thống 5S',
+    department: 'Ban Quản lý 5S',
+    role: 'admin',
+    status: 'active',
+    note: 'Tài khoản quản trị gốc',
+    assignedAreaIds: [],
+    grantedBy: 'system',
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: emailToDocId('to.truong.5s@company.vn'),
+    email: 'to.truong.5s@company.vn',
+    displayName: 'Nguyễn Minh Tuấn',
+    department: 'Lab Hóa',
+    role: 'auditor',
+    status: 'active',
+    note: 'Phụ trách chấm BHVS 002/1 hàng ngày',
+    assignedAreaIds: PREVIEW_AUDITOR_AREAS,
+    grantedBy: 'system',
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: emailToDocId('giam.sat.chatluong@company.vn'),
+    email: 'giam.sat.chatluong@company.vn',
+    displayName: 'Trần Thị Thu Hà',
+    department: 'Phòng QA / KCS',
+    role: 'viewer',
+    status: 'active',
+    note: 'Xem báo cáo tuân thủ định kỳ',
+    assignedAreaIds: [],
+    grantedBy: 'system',
+    updatedAt: new Date().toISOString(),
+  },
+];
+
+const PREVIEW_REQUESTS_SEED: AccessRequestRecord[] = [
+  {
+    id: 'preview-req-1',
+    uid: 'preview-req-1',
+    email: 'pham.van.hung@company.vn',
+    displayName: 'Phạm Văn Hùng',
+    department: 'Tổ bảo trì thiết bị',
+    reason: 'Đề nghị cấp quyền chấm điểm 5S khu vực xưởng bảo trì',
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+];
+
+function isAutostartPreview(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('autostart') === '1';
+}
+
+function getPreviewRoleParam(): UserRole {
+  if (typeof window === 'undefined') return 'admin';
+  const param = new URLSearchParams(window.location.search).get('role');
+  if (param === 'auditor' || param === 'viewer' || param === 'admin') {
+    return param;
+  }
+  return 'admin';
+}
+
+function FiveSWorkspace() {
+  const [previewMode, setPreviewMode] = useState<boolean>(() => isAutostartPreview());
+  const [state, setState] = useState<FiveSState>(() => loadFiveSState());
+  const [activeTab, setActiveTab] = useState<TabId>('dashboard');
+  const [monthKey, setMonthKey] = useState<string>(DEFAULT_MONTH_KEY);
+  const [selectedDay, setSelectedDay] = useState<number>(DEFAULT_SELECTED_DAY);
+  const [selectedAreaId, setSelectedAreaId] = useState<string>(
+    () => loadFiveSState().areas[0]?.id ?? '',
+  );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Modal state
+  const [areaModalOpen, setAreaModalOpen] = useState(false);
+  const [editingArea, setEditingArea] = useState<Area | null>(null);
+  const [itemModalOpen, setItemModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<ChecklistItem | null>(null);
+  const [itemModalAreaId, setItemModalAreaId] = useState<string>('');
+
+  // Firebase Auth & RBAC state
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(previewMode);
+  const [ownAuthDoc, setOwnAuthDoc] = useState<AuthorizedUserRecord | null>(null);
+  const [ownAuthLoaded, setOwnAuthLoaded] = useState<boolean>(previewMode);
+  const [ownAccessRequest, setOwnAccessRequest] = useState<AccessRequestRecord | null>(null);
+  const [isAppSigningIn, setIsAppSigningIn] = useState<boolean>(false);
+  const [appAuthError, setAppAuthError] = useState<string>('');
+  const [firestoreFatalError, setFirestoreFatalError] = useState<Error | null>(null);
+
+  // Admin RBAC lists (Firestore in real mode, local state in ?autostart=1 preview mode)
+  const [authorizedUsers, setAuthorizedUsers] = useState<AuthorizedUserRecord[]>(() =>
+    previewMode ? PREVIEW_USERS_SEED : [],
+  );
+  const [accessRequests, setAccessRequests] = useState<AccessRequestRecord[]>(() =>
+    previewMode ? PREVIEW_REQUESTS_SEED : [],
+  );
+  const [adminListsLoading, setAdminListsLoading] = useState<boolean>(false);
+
+  // Google Sheets OAuth in-memory token status
+  const [needsGoogleAuth, setNeedsGoogleAuth] = useState<boolean>(true);
+  const [isGoogleLoggingIn, setIsGoogleLoggingIn] = useState<boolean>(false);
+  const [googleAuthError, setGoogleAuthError] = useState<string>('');
+
+  // Cloud workspace sync & backup snapshots state
+  const [cloudSyncBusy, setCloudSyncBusy] = useState<boolean>(false);
+  const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(null);
+  const [cloudBackups, setCloudBackups] = useState<CloudBackupSnapshot[]>([]);
+  const [backupsLoading, setBackupsLoading] = useState<boolean>(false);
+  const cloudHydratedRef = useRef<boolean>(false);
+  const personnelSyncTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const stateRef = useRef<FiveSState>(state);
+  stateRef.current = state;
+
+  // Bubble fatal Firestore permission errors into ErrorBoundary cleanly
+  if (firestoreFatalError) {
+    throw firestoreFatalError;
+  }
+
+  // Subscribe to Firebase Auth state for Login Gate
+  useEffect(() => {
+    if (previewMode) return;
+    const unsubscribe = subscribeAuthUser((user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setOwnAuthDoc(null);
+        setOwnAuthLoaded(true);
+        setOwnAccessRequest(null);
+      }
+    });
+    return unsubscribe;
+  }, [previewMode]);
+
+  // Keep Google Sheets OAuth token readiness synced
+  useEffect(() => {
+    const unsubscribe = initAuth(
+      () => {
+        setNeedsGoogleAuth(false);
+        setGoogleAuthError('');
+      },
+      () => {
+        setNeedsGoogleAuth(true);
+      },
+    );
+    return unsubscribe;
+  }, []);
+
+  // Show packaged app name (e.g. 5S_HCNSTP) in browser tab title when opened from packaged link
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const appPkg = new URLSearchParams(window.location.search).get('app')?.trim();
+    if (appPkg && /^[a-zA-Z0-9_-]{2,40}$/.test(appPkg)) {
+      document.title = `${appPkg} — Hệ Thống Theo Dõi Vệ Sinh 5S (BHVS 002/1)`;
+    }
+  }, []);
+
+  // Subscribe to own authorization record once verified Firebase user is signed in
+  useEffect(() => {
+    if (previewMode || !authReady) return;
+    if (!authUser || !authUser.email || !authUser.emailVerified) {
+      setOwnAuthDoc(null);
+      setOwnAuthLoaded(true);
+      return;
+    }
+
+    setOwnAuthLoaded(false);
+    const isOwner = isBootstrappedAdminEmail(authUser.email);
+    if (isOwner) {
+      void ensureBootstrappedAdminRecord(authUser.uid, authUser.displayName).catch(() => {
+        // Non-blocking seed if owner doc doesn't exist yet
+      });
+    }
+
+    const unsubscribe = subscribeOwnAuthorization(
+      authUser.email,
+      (record) => {
+        setOwnAuthDoc(record);
+        setOwnAuthLoaded(true);
+      },
+      (err) => {
+        setOwnAuthLoaded(true);
+        if (!isOwner) {
+          setFirestoreFatalError(err);
+        }
+      },
+    );
+    return unsubscribe;
+  }, [previewMode, authReady, authUser]);
+
+  const effectiveAccess = useMemo(() => {
+    if (previewMode) {
+      const previewRole = getPreviewRoleParam();
+      if (previewRole === 'auditor') {
+        return {
+          authorized: true,
+          reason: 'ok' as const,
+          role: 'auditor' as UserRole,
+          isBootstrappedAdmin: false,
+          displayName: 'Nguyễn Minh Tuấn',
+          department: 'Lab Hóa',
+          assignedAreaIds: PREVIEW_AUDITOR_AREAS,
+        };
+      }
+      if (previewRole === 'viewer') {
+        return {
+          authorized: true,
+          reason: 'ok' as const,
+          role: 'viewer' as UserRole,
+          isBootstrappedAdmin: false,
+          displayName: 'Trần Thị Thu Hà',
+          department: 'Phòng QA / KCS',
+          assignedAreaIds: [],
+        };
+      }
+      return {
+        authorized: true,
+        reason: 'ok' as const,
+        role: 'admin' as UserRole,
+        isBootstrappedAdmin: true,
+        displayName: 'Quản trị hệ thống 5S',
+        department: 'Ban Quản lý 5S',
+        assignedAreaIds: [],
+      };
+    }
+    return resolveEffectiveAccess(
+      authUser?.email,
+      Boolean(authUser?.emailVerified),
+      ownAuthDoc,
+      authUser?.displayName ?? '',
+    );
+  }, [previewMode, authUser, ownAuthDoc]);
+
+  const isAdmin = effectiveAccess.authorized && canManageAccess(effectiveAccess.role);
+  const canEdit = effectiveAccess.authorized && canEditFiveS(effectiveAccess.role);
+  const canAdminCatalog = effectiveAccess.authorized && canManageCatalog(effectiveAccess.role);
+  const isScopedAuditor = effectiveAccess.authorized && effectiveAccess.role === 'auditor';
+
+  const canEditArea = useCallback(
+    (areaId: string) =>
+      effectiveAccess.authorized &&
+      canOperateAreaFiveS(effectiveAccess.role, effectiveAccess.assignedAreaIds, areaId),
+    [effectiveAccess],
+  );
+
+  const canUploadEvidenceForArea = useCallback(
+    (areaId: string) =>
+      effectiveAccess.authorized &&
+      canUploadAreaEvidence(effectiveAccess.role, effectiveAccess.assignedAreaIds, areaId),
+    [effectiveAccess],
+  );
+
+  const assignedAreaCodes = useMemo(() => {
+    if (!isScopedAuditor) return [];
+    const byId = new Map(state.areas.map((a) => [a.id, a.code]));
+    return effectiveAccess.assignedAreaIds
+      .map((id) => byId.get(id))
+      .filter((code): code is string => Boolean(code));
+  }, [isScopedAuditor, effectiveAccess.assignedAreaIds, state.areas]);
+
+  // Subscribe to own access request when signed in but not authorized
+  useEffect(() => {
+    if (previewMode || !authReady || !authUser || !authUser.emailVerified) return;
+    if (effectiveAccess.authorized) {
+      setOwnAccessRequest(null);
+      return;
+    }
+    const unsubscribe = subscribeOwnAccessRequest(
+      authUser.uid,
+      (req) => setOwnAccessRequest(req),
+      () => {
+        // Keep LoginGate responsive even if own request doc doesn't exist yet
+      },
+    );
+    return unsubscribe;
+  }, [previewMode, authReady, authUser, effectiveAccess.authorized]);
+
+  // Admin-only real-time listeners for authorizedUsers & accessRequests
+  useEffect(() => {
+    if (previewMode) return;
+    if (!authReady || !authUser || !isAdmin) {
+      setAuthorizedUsers([]);
+      setAccessRequests([]);
+      setAdminListsLoading(false);
+      return;
+    }
+
+    setAdminListsLoading(true);
+    let usersReady = false;
+    let requestsReady = false;
+    const markDone = () => {
+      if (usersReady && requestsReady) setAdminListsLoading(false);
+    };
+
+    const unsubUsers = subscribeAuthorizedUsers(
+      (list) => {
+        setAuthorizedUsers(list);
+        usersReady = true;
+        markDone();
+      },
+      (err) => {
+        setAdminListsLoading(false);
+        setFirestoreFatalError(err);
+      },
+    );
+
+    const unsubRequests = subscribeAccessRequests(
+      (list) => {
+        setAccessRequests(list);
+        requestsReady = true;
+        markDone();
+      },
+      (err) => {
+        setAdminListsLoading(false);
+        setFirestoreFatalError(err);
+      },
+    );
+
+    return () => {
+      unsubUsers();
+      unsubRequests();
+    };
+  }, [previewMode, authReady, authUser, isAdmin]);
+
+  // Redirect away from admin tab if role is downgraded
+  useEffect(() => {
+    if (activeTab === 'access' && !isAdmin) {
+      setActiveTab('dashboard');
+    }
+  }, [activeTab, isAdmin]);
+
+  // Persist every 5S state change to localStorage
+  useEffect(() => {
+    saveFiveSState(state);
+  }, [state]);
+
+  // Clear pending debounced personnel timers on unmount
+  useEffect(() => {
+    const timers = personnelSyncTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((t) => clearTimeout(t));
+    };
+  }, []);
+
+  const refreshCloudBackups = useCallback(async () => {
+    if (previewMode) return;
+    if (!authUser || !effectiveAccess.authorized) return;
+    setBackupsLoading(true);
+    try {
+      const list = await fetchCloudBackups(20);
+      setCloudBackups(list);
+    } catch {
+      // Non-blocking if user hasn't created any backups yet
+    } finally {
+      setBackupsLoading(false);
+    }
+  }, [previewMode, authUser, effectiveAccess.authorized]);
+
+  // Initial Firestore hydration of shared 5S workspace & backups upon authorized login
+  useEffect(() => {
+    if (previewMode) {
+      cloudHydratedRef.current = true;
+      return;
+    }
+    if (!authReady || !authUser || !effectiveAccess.authorized) {
+      cloudHydratedRef.current = false;
+      setCloudBackups([]);
+      return;
+    }
+    if (cloudHydratedRef.current) return;
+
+    let cancelled = false;
+    cloudHydratedRef.current = true;
+
+    const hydrate = async () => {
+      setCloudSyncBusy(true);
+      try {
+        const [cloudDocs, backups] = await Promise.all([
+          fetchFiveSWorkspaceOnce(),
+          fetchCloudBackups(20).catch(() => [] as CloudBackupSnapshot[]),
+        ]);
+        if (cancelled) return;
+        setCloudBackups(backups);
+
+        if (Object.keys(cloudDocs.areas).length > 0) {
+          const merged = sanitizeFiveSState(cloudDocumentsToState(cloudDocs, stateRef.current));
+          setState(merged);
+          setLastCloudSyncAt(new Date().toISOString());
+        } else if (canAdminCatalog) {
+          // First-time cloud seed: upload existing local data so no local edits are lost
+          await pushFullWorkspaceToCloud(stateRef.current, authUser.uid);
+          if (!cancelled) {
+            setLastCloudSyncAt(new Date().toISOString());
+          }
+        }
+      } catch {
+        // Keep localStorage workspace usable even if initial cloud sync hits a transient error
+      } finally {
+        if (!cancelled) {
+          setCloudSyncBusy(false);
+        }
+      }
+    };
+
+    void hydrate();
+    return () => {
+      cancelled = true;
+    };
+  }, [previewMode, authReady, authUser, effectiveAccess.authorized, canAdminCatalog]);
+
+  // Keep selectedAreaId valid if areas change
+  useEffect(() => {
+    if (state.areas.length > 0 && !state.areas.some((a) => a.id === selectedAreaId)) {
+      setSelectedAreaId(state.areas[0].id);
+    }
+  }, [state.areas, selectedAreaId]);
+
+  const systemStats = useMemo(
+    () => computeSystemCompliance(state, monthKey),
+    [state, monthKey],
+  );
+
+  const pendingRequestCount = useMemo(
+    () => accessRequests.filter((r) => r.status === 'pending').length,
+    [accessRequests],
+  );
+
+  // Auth handlers
+  const handleAppSignIn = async () => {
+    setIsAppSigningIn(true);
+    setAppAuthError('');
+    try {
+      const result = await signInForAppAccess();
+      setAuthUser(result.user);
+      if (result.accessToken) {
+        setNeedsGoogleAuth(false);
+      }
+    } catch (err) {
+      setAppAuthError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể hoàn tất đăng nhập Google. Vui lòng thử lại.',
+      );
+    } finally {
+      setIsAppSigningIn(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (previewMode) {
+      setPreviewMode(false);
+      setAuthReady(true);
+      setOwnAuthLoaded(true);
+      setAuthUser(null);
+      return;
+    }
+    await logout();
+    setAuthUser(null);
+    setOwnAuthDoc(null);
+    setOwnAccessRequest(null);
+    setNeedsGoogleAuth(true);
+    setGoogleAuthError('');
+    setAppAuthError('');
+    setActiveTab('dashboard');
+  };
+
+  const handleRecheckAccess = async () => {
+    if (!authUser?.email) return;
+    const fresh = await fetchOwnAuthorizationOnce(authUser.email);
+    setOwnAuthDoc(fresh);
+  };
+
+  const handleSubmitAccessRequest = async (input: AccessRequestInput) => {
+    if (!authUser?.uid || !authUser.email) return;
+    await submitOwnAccessRequest(authUser.uid, authUser.email, input);
+  };
+
+  // Google Sheets reconnect handler
+  const handleGoogleLogin = async () => {
+    setIsGoogleLoggingIn(true);
+    setGoogleAuthError('');
+    try {
+      const result = await googleSignIn();
+      setAuthUser(result.user);
+      setNeedsGoogleAuth(false);
+    } catch (err) {
+      setGoogleAuthError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể hoàn tất đăng nhập Google. Vui lòng thử lại.',
+      );
+    } finally {
+      setIsGoogleLoggingIn(false);
+    }
+  };
+
+  // Admin RBAC CRUD handlers
+  const handleSaveAuthorizedUser = async (input: AuthorizedUserInput) => {
+    if (previewMode) {
+      const email = normalizeEmail(input.email);
+      const id = emailToDocId(email);
+      const now = new Date().toISOString();
+      const assignedAreaIds = input.role === 'auditor' ? input.assignedAreaIds ?? [] : [];
+      setAuthorizedUsers((prev) => {
+        const exists = prev.some((u) => u.id === id);
+        if (exists) {
+          return prev.map((u) =>
+            u.id === id ? { ...u, ...input, email, assignedAreaIds, updatedAt: now } : u,
+          );
+        }
+        return [
+          {
+            id,
+            ...input,
+            email,
+            assignedAreaIds,
+            grantedBy: 'preview-admin',
+            createdAt: now,
+            updatedAt: now,
+          },
+          ...prev,
+        ];
+      });
+      return;
+    }
+    if (!authUser?.uid) return;
+    await createOrUpdateAuthorizedUser(input, authUser.uid);
+  };
+
+  const handleUpdateAuthorizedUser = async (
+    email: string,
+    updates: Pick<
+      AuthorizedUserInput,
+      'displayName' | 'department' | 'role' | 'status' | 'note' | 'assignedAreaIds'
+    >,
+  ) => {
+    if (previewMode) {
+      const id = emailToDocId(email);
+      const now = new Date().toISOString();
+      const assignedAreaIds = updates.role === 'auditor' ? updates.assignedAreaIds ?? [] : [];
+      setAuthorizedUsers((prev) =>
+        prev.map((u) =>
+          u.id === id ? { ...u, ...updates, assignedAreaIds, updatedAt: now } : u,
+        ),
+      );
+      return;
+    }
+    await updateAuthorizedUserFields(email, updates);
+  };
+
+  const handleDeleteAuthorizedUser = async (email: string) => {
+    if (previewMode) {
+      const id = emailToDocId(email);
+      setAuthorizedUsers((prev) => prev.filter((u) => u.id !== id));
+      return;
+    }
+    await deleteAuthorizedUserRecord(email);
+  };
+
+  const handleReviewAccessRequest = async (
+    req: AccessRequestRecord,
+    decision: Exclude<RequestStatus, 'pending'>,
+    role: UserRole,
+    assignedAreaIds: string[],
+  ) => {
+    if (previewMode) {
+      const now = new Date().toISOString();
+      setAccessRequests((prev) =>
+        prev.map((item) => (item.id === req.id ? { ...item, status: decision, updatedAt: now } : item)),
+      );
+      if (decision === 'approved') {
+        await handleSaveAuthorizedUser({
+          email: req.email,
+          displayName: req.displayName,
+          department: req.department,
+          role,
+          status: 'active',
+          note: req.reason || 'Phê duyệt từ yêu cầu đăng nhập',
+          assignedAreaIds,
+        });
+      }
+      return;
+    }
+    if (!authUser?.uid) return;
+    await reviewAccessRequest(req, decision, role, authUser.uid, assignedAreaIds);
+  };
+
+  const handleDeleteAccessRequest = async (requestId: string) => {
+    if (previewMode) {
+      setAccessRequests((prev) => prev.filter((r) => r.id !== requestId));
+      return;
+    }
+    await deleteAccessRequestRecord(requestId);
+  };
+
+  // Cloud sync & backup handlers (Admin-only)
+  const handleSyncNowToCloud = async () => {
+    if (!canAdminCatalog) return;
+    setCloudSyncBusy(true);
+    try {
+      if (!previewMode && authUser?.uid) {
+        await pushFullWorkspaceToCloud(stateRef.current, authUser.uid);
+      }
+      setLastCloudSyncAt(new Date().toISOString());
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  };
+
+  const handleCreateCloudBackup = async (label: string) => {
+    if (!canAdminCatalog) return;
+    if (previewMode) {
+      const payload = buildCloudBackupPayload(
+        stateRef.current,
+        monthKey,
+        label,
+        'preview-admin',
+        effectiveAccess.displayName || 'Quản trị hệ thống 5S',
+      );
+      const snapshot: CloudBackupSnapshot = {
+        id: `backup_${Date.now()}`,
+        ...payload,
+        createdAt: new Date().toISOString(),
+      };
+      setCloudBackups((prev) => [snapshot, ...prev]);
+      setLastCloudSyncAt(new Date().toISOString());
+      return;
+    }
+    if (!authUser?.uid) return;
+    setCloudSyncBusy(true);
+    try {
+      await pushFullWorkspaceToCloud(stateRef.current, authUser.uid);
+      const created = await createCloudBackupSnapshot(
+        stateRef.current,
+        monthKey,
+        label,
+        authUser.uid,
+        effectiveAccess.displayName || authUser.displayName || 'Quản trị viên 5S',
+      );
+      setCloudBackups((prev) => [created, ...prev]);
+      setLastCloudSyncAt(new Date().toISOString());
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  };
+
+  const handleRestoreCloudBackup = async (backup: CloudBackupSnapshot) => {
+    if (!canAdminCatalog) return;
+    const restored = sanitizeFiveSState(restoreStateFromBackup(backup, stateRef.current));
+    setState(restored);
+    if (restored.areas.length > 0) {
+      setSelectedAreaId(restored.areas[0].id);
+    }
+    if (!previewMode && authUser?.uid) {
+      setCloudSyncBusy(true);
+      try {
+        await pushFullWorkspaceToCloud(restored, authUser.uid);
+        setLastCloudSyncAt(new Date().toISOString());
+      } finally {
+        setCloudSyncBusy(false);
+      }
+    } else {
+      setLastCloudSyncAt(new Date().toISOString());
+    }
+  };
+
+  const handleDeleteCloudBackup = async (backupId: string) => {
+    if (!canAdminCatalog) return;
+    if (previewMode) {
+      setCloudBackups((prev) => prev.filter((b) => b.id !== backupId));
+      return;
+    }
+    await deleteCloudBackupSnapshot(backupId);
+    setCloudBackups((prev) => prev.filter((b) => b.id !== backupId));
+  };
+
+  // 5S Workspace mutation handlers (strictly guarded by scoped RBAC & synced to Firestore)
+  const handleToggleCheck = (areaId: string, itemId: string, day: number) => {
+    if (!canEditArea(areaId)) return;
+    const storageKey = createStorageKey(monthKey, areaId);
+    const dayStr = String(day);
+    const nowIso = new Date().toISOString();
+
+    const prev = stateRef.current;
+    const prevAreaChecks = prev.checks[storageKey] ?? {};
+    const prevItemChecks = prevAreaChecks[itemId] ?? {};
+    const nextValue = !prevItemChecks[dayStr];
+    const nextItemChecks = { ...prevItemChecks, [dayStr]: nextValue };
+
+    const nextState: FiveSState = {
+      ...prev,
+      checks: {
+        ...prev.checks,
+        [storageKey]: {
+          ...prevAreaChecks,
+          [itemId]: nextItemChecks,
+        },
+      },
+      archiveMeta: {
+        ...prev.archiveMeta,
+        [storageKey]: { updatedAt: nowIso },
+      },
+    };
+    setState(nextState);
+
+    if (!previewMode && authUser?.uid) {
+      void upsertCloudMonthlyRecord(nextState, monthKey, areaId, authUser.uid, isAdmin)
+        .then(() => setLastCloudSyncAt(new Date().toISOString()))
+        .catch(() => {
+          // Non-blocking background sync
+        });
+    }
+  };
+
+  const handleUpdatePersonnel = (areaId: string, personnel: PersonnelMeta) => {
+    if (!canAdminCatalog) return;
+    const storageKey = createStorageKey(monthKey, areaId);
+    const nextState: FiveSState = {
+      ...stateRef.current,
+      personnel: {
+        ...stateRef.current.personnel,
+        [storageKey]: personnel,
+      },
+    };
+    setState(nextState);
+
+    if (!previewMode && authUser?.uid) {
+      const uid = authUser.uid;
+      const prevTimer = personnelSyncTimersRef.current[storageKey];
+      if (prevTimer) clearTimeout(prevTimer);
+      personnelSyncTimersRef.current[storageKey] = setTimeout(() => {
+        void upsertCloudMonthlyRecord(stateRef.current, monthKey, areaId, uid, true)
+          .then(() => setLastCloudSyncAt(new Date().toISOString()))
+          .catch(() => {
+            // Non-blocking debounced sync
+          });
+      }, 1000);
+    }
+  };
+
+  const handleSaveArea = (
+    data: { code: string; name: string; department: string; supervisor: string },
+    editingId?: string,
+  ) => {
+    if (!canAdminCatalog) return;
+    let savedArea: Area;
+    if (editingId) {
+      savedArea = { id: editingId, ...data };
+      setState((prev) => ({
+        ...prev,
+        areas: sortAreasByCode(
+          prev.areas.map((a) => (a.id === editingId ? { ...a, ...data } : a)),
+        ),
+      }));
+    } else {
+      savedArea = {
+        id: `area-${Date.now()}`,
+        ...data,
+      };
+      setState((prev) => ({
+        ...prev,
+        areas: sortAreasByCode([...prev.areas, savedArea]),
+      }));
+      setSelectedAreaId(savedArea.id);
+    }
+
+    if (!previewMode && authUser?.uid) {
+      void upsertCloudArea(savedArea, authUser.uid)
+        .then(() => setLastCloudSyncAt(new Date().toISOString()))
+        .catch(() => {
+          // Non-blocking background sync
+        });
+    }
+  };
+
+  const handleDeleteArea = (areaId: string) => {
+    if (!canAdminCatalog) return;
+    const removedItemIds = stateRef.current.items
+      .filter((i) => i.areaId === areaId)
+      .map((i) => i.id);
+    setState((prev) => ({
+      ...prev,
+      areas: prev.areas.filter((a) => a.id !== areaId),
+      items: prev.items.filter((i) => i.areaId !== areaId),
+    }));
+
+    if (!previewMode && authUser?.uid) {
+      void deleteCloudAreaAndItems(areaId, removedItemIds)
+        .then(() => setLastCloudSyncAt(new Date().toISOString()))
+        .catch(() => {
+          // Non-blocking background sync
+        });
+    }
+  };
+
+  const handleSaveItem = (
+    data: { areaId: string; frequency: Frequency; equipment: string; assignee: string },
+    editingId?: string,
+  ) => {
+    if (!canAdminCatalog) return;
+    let savedItem: ChecklistItem;
+    if (editingId) {
+      savedItem = { id: editingId, ...data };
+      setState((prev) => ({
+        ...prev,
+        items: prev.items.map((item) => (item.id === editingId ? { ...item, ...data } : item)),
+      }));
+    } else {
+      savedItem = {
+        id: `item-${Date.now()}`,
+        ...data,
+      };
+      setState((prev) => ({
+        ...prev,
+        items: [...prev.items, savedItem],
+      }));
+    }
+
+    if (!previewMode && authUser?.uid) {
+      void upsertCloudItem(savedItem, authUser.uid)
+        .then(() => setLastCloudSyncAt(new Date().toISOString()))
+        .catch(() => {
+          // Non-blocking background sync
+        });
+    }
+  };
+
+  const handleDeleteItem = (itemId: string) => {
+    if (!canAdminCatalog) return;
+    setState((prev) => ({
+      ...prev,
+      items: prev.items.filter((i) => i.id !== itemId),
+    }));
+
+    if (!previewMode && authUser?.uid) {
+      void deleteCloudItem(itemId)
+        .then(() => setLastCloudSyncAt(new Date().toISOString()))
+        .catch(() => {
+          // Non-blocking background sync
+        });
+    }
+  };
+
+  const handleSaveEvidence = (entry: EvidenceEntry) => {
+    if (!canUploadEvidenceForArea(entry.areaId)) return;
+    const nextState: FiveSState = {
+      ...stateRef.current,
+      evidence: {
+        ...stateRef.current.evidence,
+        [entry.id]: entry,
+      },
+    };
+    setState(nextState);
+
+    if (!previewMode && authUser?.uid) {
+      void upsertCloudMonthlyRecord(nextState, entry.monthKey, entry.areaId, authUser.uid, isAdmin)
+        .then(() => setLastCloudSyncAt(new Date().toISOString()))
+        .catch(() => {
+          // Non-blocking background sync
+        });
+    }
+  };
+
+  const handleImportStateGuarded = (nextState: FiveSState) => {
+    if (!canAdminCatalog) return;
+    const sanitized = sanitizeFiveSState(nextState);
+    setState(sanitized);
+    if (!previewMode && authUser?.uid) {
+      void pushFullWorkspaceToCloud(sanitized, authUser.uid)
+        .then(() => setLastCloudSyncAt(new Date().toISOString()))
+        .catch(() => {
+          // Non-blocking background sync
+        });
+    }
+  };
+
+  const handleResetDemo = () => {
+    if (!canAdminCatalog) return;
+    const fresh = resetFiveSState();
+    setState(fresh);
+    setMonthKey(DEFAULT_MONTH_KEY);
+    setSelectedDay(DEFAULT_SELECTED_DAY);
+    setSelectedAreaId(fresh.areas[0]?.id ?? '');
+    if (!previewMode && authUser?.uid) {
+      void pushFullWorkspaceToCloud(fresh, authUser.uid)
+        .then(() => setLastCloudSyncAt(new Date().toISOString()))
+        .catch(() => {
+          // Non-blocking background sync
+        });
+    }
+  };
+
+  const openAddAreaModal = () => {
+    if (!canAdminCatalog) return;
+    setEditingArea(null);
+    setAreaModalOpen(true);
+  };
+
+  const openEditAreaModal = (area: Area) => {
+    if (!canAdminCatalog) return;
+    setEditingArea(area);
+    setAreaModalOpen(true);
+  };
+
+  const openAddItemModal = (areaId?: string) => {
+    if (!canAdminCatalog) return;
+    setEditingItem(null);
+    setItemModalAreaId(areaId || selectedAreaId || state.areas[0]?.id || '');
+    setItemModalOpen(true);
+  };
+
+  const openEditItemModal = (item: ChecklistItem) => {
+    if (!canAdminCatalog) return;
+    setEditingItem(item);
+    setItemModalAreaId(item.areaId);
+    setItemModalOpen(true);
+  };
+
+  // Gate the entire application behind Google Sign-In & Firestore Authorization
+  const isCheckingGate = !previewMode && (!authReady || (Boolean(authUser) && !ownAuthLoaded));
+  if (!previewMode && (isCheckingGate || !effectiveAccess.authorized)) {
+    return (
+      <LoginGate
+        loading={isCheckingGate}
+        userEmail={authUser?.email ?? null}
+        userDisplayName={authUser?.displayName ?? null}
+        accessResult={effectiveAccess}
+        ownRequest={ownAccessRequest}
+        isSigningIn={isAppSigningIn}
+        authError={appAuthError}
+        onSignIn={handleAppSignIn}
+        onSignOut={handleSignOut}
+        onRecheckAccess={handleRecheckAccess}
+        onSubmitRequest={handleSubmitAccessRequest}
+      />
+    );
+  }
+
+  const currentTabInfo = TAB_TITLES[activeTab];
+  const displayEmail = previewMode
+    ? effectiveAccess.role === 'auditor'
+      ? 'to.truong.5s@company.vn'
+      : effectiveAccess.role === 'viewer'
+        ? 'giam.sat.chatluong@company.vn'
+        : BOOTSTRAPPED_ADMIN_EMAIL
+    : authUser?.email ?? '';
+
+  return (
+    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+      <Sidebar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        selectedMonthLabel={formatMonthLabel(monthKey)}
+        overallRate={systemStats.rate}
+        areaCount={state.areas.length}
+        itemCount={state.items.length}
+        userName={effectiveAccess.displayName}
+        userEmail={displayEmail}
+        userRole={effectiveAccess.role}
+        pendingRequestCount={pendingRequestCount}
+        onSignOut={handleSignOut}
+      />
+
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Clean Workspace Top Bar: Breadcrumb on Left, Single Primary Action on Right */}
+        <header className="no-print sticky top-0 z-30 h-16 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Mở thanh điều hướng"
+              className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0">
+              <span className="text-slate-500 hidden sm:inline whitespace-nowrap">
+                Hệ thống 5S
+              </span>
+              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+                /
+              </span>
+              <span className="font-semibold text-slate-900 truncate">
+                {currentTabInfo.title}
+              </span>
+              <span className="text-slate-300 hidden md:inline" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-xs font-medium text-slate-500 hidden md:inline whitespace-nowrap">
+                {currentTabInfo.sheet}
+              </span>
+            </nav>
+          </div>
+
+          <div className="flex items-center shrink-0">
+            {activeTab === 'bhvs' ? (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                In phiếu BHVS 002/1
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setActiveTab('bhvs')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                Mở phiếu BHVS 002/1
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Main Workspace Content */}
+        <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 max-w-[1440px] w-full mx-auto">
+          {!canEdit && (
+            <div className="no-print mb-6 flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700">
+              <Eye className="h-4 w-4 shrink-0 text-teal-700" />
+              <span>
+                Tài khoản của bạn đang ở chế độ <strong>Chỉ xem báo cáo</strong>. Các thao tác chấm
+                điểm và chỉnh sửa danh mục đã được khóa.
+              </span>
+            </div>
+          )}
+
+          {isScopedAuditor && (
+            <div
+              className={`no-print mb-6 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs ${
+                assignedAreaCodes.length > 0
+                  ? 'border-teal-200 bg-teal-50/70 text-teal-950'
+                  : 'border-amber-200 bg-amber-50 text-amber-950'
+              }`}
+            >
+              <ClipboardCheck
+                className={`h-4 w-4 shrink-0 ${
+                  assignedAreaCodes.length > 0 ? 'text-teal-700' : 'text-amber-700'
+                }`}
+              />
+              <span>
+                <strong>Nhân sự thực hiện 5S</strong> ·{' '}
+                {assignedAreaCodes.length > 0 ? (
+                  <>
+                    Phạm vi được phân công:{' '}
+                    <strong className="font-mono">{assignedAreaCodes.join(', ')}</strong> (chỉ được
+                    thao tác trên Phiếu theo dõi 5S và tải ảnh minh chứng thuộc phạm vi này; các mục
+                    còn lại chỉ xem).
+                  </>
+                ) : (
+                  <>
+                    Tài khoản chưa được phân công khu vực 5S nào — hiện ở chế độ chỉ xem. Vui lòng
+                    liên hệ Quản trị viên để gán khu vực phụ trách.
+                  </>
+                )}
+              </span>
+            </div>
+          )}
+
+          {activeTab === 'dashboard' && (
+            <DashboardView
+              state={state}
+              monthKey={monthKey}
+              selectedAreaId={selectedAreaId}
+              selectedDay={selectedDay}
+              canManageCatalog={canAdminCatalog}
+              canEditArea={canEditArea}
+              isScopedAuditor={isScopedAuditor}
+              onChangeMonth={setMonthKey}
+              onSelectArea={setSelectedAreaId}
+              onChangeDay={setSelectedDay}
+              onOpenBhvs={(areaId) => {
+                setSelectedAreaId(areaId);
+                setActiveTab('bhvs');
+              }}
+              onOpenAddArea={openAddAreaModal}
+              onOpenAddItem={openAddItemModal}
+            />
+          )}
+
+          {activeTab === 'bhvs' && (
+            <BhvsSheetView
+              state={state}
+              monthKey={monthKey}
+              selectedAreaId={selectedAreaId}
+              canManageCatalog={canAdminCatalog}
+              canOperateArea={canEditArea}
+              isScopedAuditor={isScopedAuditor}
+              onChangeMonth={setMonthKey}
+              onSelectArea={setSelectedAreaId}
+              onToggleCheck={handleToggleCheck}
+              onUpdatePersonnel={handleUpdatePersonnel}
+              onGoToEvidence={() => setActiveTab('evidence')}
+              onGoToData={() => setActiveTab('data')}
+            />
+          )}
+
+          {activeTab === 'data' && (
+            <DataCatalogView
+              state={state}
+              selectedAreaId={selectedAreaId}
+              canManageCatalog={canAdminCatalog}
+              onSelectArea={setSelectedAreaId}
+              onAddArea={openAddAreaModal}
+              onEditArea={openEditAreaModal}
+              onDeleteArea={handleDeleteArea}
+              onAddItem={openAddItemModal}
+              onEditItem={openEditItemModal}
+              onDeleteItem={handleDeleteItem}
+            />
+          )}
+
+          {activeTab === 'evidence' && (
+            <EvidenceView
+              state={state}
+              monthKey={monthKey}
+              selectedAreaId={selectedAreaId}
+              canEditArea={canUploadEvidenceForArea}
+              isScopedAuditor={isScopedAuditor}
+              onChangeMonth={setMonthKey}
+              onSelectArea={setSelectedAreaId}
+              onSaveEvidence={handleSaveEvidence}
+              onOpenBhvs={(areaId) => {
+                setSelectedAreaId(areaId);
+                setActiveTab('bhvs');
+              }}
+            />
+          )}
+
+          {activeTab === 'archive' && (
+            <ArchiveView
+              state={state}
+              monthKey={monthKey}
+              selectedAreaId={selectedAreaId}
+              canEdit={canAdminCatalog}
+              isAdmin={isAdmin}
+              cloudSyncBusy={cloudSyncBusy}
+              lastCloudSyncAt={lastCloudSyncAt}
+              cloudBackups={cloudBackups}
+              backupsLoading={backupsLoading}
+              onChangeMonth={setMonthKey}
+              onSelectArea={setSelectedAreaId}
+              onImportState={handleImportStateGuarded}
+              onResetDemo={handleResetDemo}
+              onSyncNowToCloud={handleSyncNowToCloud}
+              onCreateCloudBackup={handleCreateCloudBackup}
+              onRestoreCloudBackup={handleRestoreCloudBackup}
+              onDeleteCloudBackup={handleDeleteCloudBackup}
+              onRefreshCloudBackups={refreshCloudBackups}
+            />
+          )}
+
+          {activeTab === 'sheets' && (
+            <GoogleSheetsView
+              state={state}
+              monthKey={monthKey}
+              selectedAreaId={selectedAreaId}
+              canManageCatalog={canAdminCatalog}
+              user={authUser}
+              needsAuth={needsGoogleAuth}
+              isLoggingIn={isGoogleLoggingIn}
+              authError={googleAuthError}
+              onLogin={handleGoogleLogin}
+              onLogout={handleSignOut}
+              onAuthExpired={() => setNeedsGoogleAuth(true)}
+              onImportState={handleImportStateGuarded}
+            />
+          )}
+
+          {activeTab === 'access' && isAdmin && (
+            <AccessControlView
+              currentUserEmail={displayEmail}
+              areas={state.areas}
+              authorizedUsers={authorizedUsers}
+              accessRequests={accessRequests}
+              loading={adminListsLoading}
+              isPreviewMode={previewMode}
+              onSaveUser={handleSaveAuthorizedUser}
+              onUpdateUser={handleUpdateAuthorizedUser}
+              onDeleteUser={handleDeleteAuthorizedUser}
+              onReviewRequest={handleReviewAccessRequest}
+              onDeleteRequest={handleDeleteAccessRequest}
+            />
+          )}
+
+          {activeTab === 'guide' && <SopGuideView onNavigate={setActiveTab} />}
+        </main>
+      </div>
+
+      {/* Shared Accessible Modals */}
+      <AreaModal
+        open={areaModalOpen}
+        editingArea={editingArea}
+        existingAreas={state.areas}
+        onClose={() => setAreaModalOpen(false)}
+        onSave={handleSaveArea}
+      />
+
+      <ItemModal
+        open={itemModalOpen}
+        areas={state.areas}
+        defaultAreaId={itemModalAreaId}
+        editingItem={editingItem}
+        onClose={() => setItemModalOpen(false)}
+        onSave={handleSaveItem}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <FiveSWorkspace />
+    </ErrorBoundary>
+  );
+}

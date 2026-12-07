@@ -1,0 +1,48 @@
+,,,,,,,,,,,
+,"HƯỚNG DẪN SỬ DỤNG NHANH HỆ THỐNG THEO DÕI VỆ SINH 5S
+Quy trình thao tác chuẩn từ chọn khu vực, chấm điểm định kỳ đến lưu trữ minh chứng",,,,,,,,,,
+,,,,,,,,,,,
+,,,,,,,,,,,
+,,,"▶ BẮT ĐẦU
+Mở tệp PHIẾU THEO DÕI 5S & kiểm tra Tháng/Năm tại BHVS 002/1!C4",,,,,,,CHÚ GIẢI KÝ HIỆU & VAI TRÒ TRANG TÍNH,
+,,,,,,,,,,▶ / ■,Điểm Bắt đầu / Kết thúc quy trình
+,,,▼,,,,,,,▭ Khối xanh,Bước thao tác chính hoặc biểu mẫu nhập liệu
+,,,"1. CHỌN KHU VỰC KIỂM TRA (BHVS 002/1!C6)
+Chọn Khu vực cần theo dõi tại ô C6. Hệ thống tự động tải danh mục hạng mục & dữ liệu đã lưu từ LƯU TRỮ 5S.",,,,,,,◆ Khối vàng,Điểm kiểm tra điều kiện rẽ nhánh
+,,,,,,,,,,▼  ↙  ↘,Hướng di chuyển và nhánh rẽ thực hiện
+,,,▼  Chọn phương thức chấm 5S  ▼,,,,,,,TÓM TẮT VAI TRÒ CÁC TRANG TÍNH,
+,↙ Nhánh A: Chấm trên biểu mẫu,,,,,↘ Nhánh B: Chấm trên giao diện trực quan,,,,BHVS 002/1,"Phiếu theo dõi 5S chính: chọn khu vực (C6), chấm tick (D9:AD46) và xem tỷ lệ."
+,"2A. CHẤM TRỰC TIẾP TRÊN BHVS 002/1
+Đánh dấu ☑ vào vùng BHVS 002/1!D9:AD46 theo định kỳ (Hàng ngày; Hàng tuần vào T6; Hàng tháng vào ngày cuối tháng).
+Tỷ lệ tuân thủ & trạng thái tự động tính ở cột AE:AF.",,,,,"2B. CHẤM QUA BẢNG ĐIỀU KHIỂN DASHBOARD
+Mở trang DASHBOARD, lọc theo định kỳ và đánh dấu hoàn thành.
+Dùng nút chức năng để thêm khu vực, thêm hạng mục hoặc tìm nhanh.",,,,DASHBOARD,"Giao diện trực quan: lọc định kỳ, chấm nhanh và quản lý khu vực."
+,,,,,,,,,,DATA,"Dữ liệu gốc: danh mục hạng mục, định kỳ và người thực hiện."
+,,,,,,,,,,MINH CHỨNG 5S,Kho ảnh minh chứng Trước / Sau 5S theo từng khu vực.
+,↘,,,,,↙,,,,LƯU TRỮ 5S,Cơ sở dữ liệu lưu trạng thái checkbox (JSON) theo khu vực.
+,,,"◆ CẦN THÊM / SỬA HẠNG MỤC HOẶC NGƯỜI THỰC HIỆN?
+Kiểm tra danh sách vị trí/thiết bị & nhân sự phụ trách.",,,,,,,★ Mẹo nhanh: Luôn chọn đúng Khu vực tại BHVS 002/1!C6 trước khi chấm để tránh nhầm lẫn dữ liệu giữa các khu vực.,
+,,,,,,,,,,,
+,↙ CÓ (Cần cập nhật),,,▼ KHÔNG (Đã đầy đủ),,,,,,,
+,"CẬP NHẬT DANH MỤC TẠI DATA
+Mở trang DATA, bổ sung hoặc chỉnh sửa Định kỳ, Vị trí/Thiết bị và Người thực hiện theo đúng bảng khu vực.",,,"│
+▼",,,,,,,
+,,,,,,,,,,LƯU Ý QUAN TRỌNG KHI VẬN HÀNH,
+,,,,,,,,,,"1. Bảo vệ trang tính & công thức tự động
+Trang BHVS 002/1 đã được bảo vệ; chỉ chỉnh sửa tại C6 (Khu vực), G2:L4 (Nhân sự) và D9:AD46 (Checkbox). Không sửa cột AE:AF hay vùng tổng hợp M2:AC4.",
+,↘,,,▼,,,,,,,
+,,,"3. ĐÍNH KÈM ẢNH MINH CHỨNG 5S
+Tải ảnh Trước 5S & Sau 5S vào trang MINH CHỨNG 5S theo Khu vực để tự động hiển thị tại BHVS 002/1!B48:AF54 kèm Người xác nhận.",,,,,,,,
+,,,,,,,,,,"2. Không tự ý sửa trang LƯU TRỮ 5S
+Trang LƯU TRỮ 5S lưu chuỗi JSON đồng bộ tự động vùng chấm điểm D9:AD46. Chỉnh sửa thủ công có thể làm lỗi hiển thị checkbox.",
+,,,,,,,,,,,
+,,,▼,,,,,,,,
+,,,"4. ĐỐI CHIẾU KẾT QUẢ & ĐỒNG BỘ
+Kiểm tra Tỷ lệ tuân thủ tại BHVS 002/1!V2:Y4 (hoặc DASHBOARD) và đảm bảo trạng thái được lưu tại LƯU TRỮ 5S.",,,,,,,"3. Chuẩn hóa danh mục tại DATA
+Khi thêm thiết bị/khu vực mới tại DATA, cần giữ nguyên cấu trúc cột Định kỳ, Thiết bị và Người thực hiện.",
+,,,,,,,,,,,
+,,,,,,,,,,,
+,,,▼,,,,,,,"4. Quy ước đánh dấu & minh chứng
+Chỉ đánh dấu ☑ khi hoàn tất (Hàng ngày; Hàng tuần vào T6; Hàng tháng vào ngày cuối tháng); ô ""-"" là ngày không áp dụng. Luôn đính kèm ảnh Trước/Sau 5S rõ nét.",
+,,,"■ KẾT THÚC QUY TRÌNH
+Hoàn tất chu kỳ theo dõi 5S và sẵn sàng báo cáo.",,,,,,,,
