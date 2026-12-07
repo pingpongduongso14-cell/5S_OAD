@@ -1,0 +1,159 @@
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export interface EmailSignInInput {
+  email: string;
+  password: string;
+}
+
+export interface RegistrationInput {
+  displayName: string;
+  department: string;
+  email: string;
+  password: string;
+  confirmPassword: string;
+  reason: string;
+}
+
+export interface ValidatedRegistration {
+  displayName: string;
+  department: string;
+  email: string;
+  password: string;
+  reason: string;
+}
+
+export function validateEmailSignInInput(
+  input: EmailSignInInput,
+): { ok: true; value: EmailSignInInput } | { ok: false; error: string } {
+  const email = input.email.trim().toLowerCase();
+  const password = input.password;
+
+  if (email.length < 5 || email.length > 120 || !EMAIL_PATTERN.test(email)) {
+    return { ok: false, error: 'Vui lòng nhập địa chỉ email hợp lệ (5–120 ký tự).' };
+  }
+  if (!password || password.length < 6) {
+    return { ok: false, error: 'Mật khẩu phải có ít nhất 6 ký tự.' };
+  }
+  if (password.length > 128) {
+    return { ok: false, error: 'Mật khẩu tối đa 128 ký tự.' };
+  }
+
+  return { ok: true, value: { email, password } };
+}
+
+export function validateRegistrationInput(
+  input: RegistrationInput,
+): { ok: true; value: ValidatedRegistration } | { ok: false; error: string } {
+  const displayName = input.displayName.trim();
+  const department = input.department.trim();
+  const email = input.email.trim().toLowerCase();
+  const password = input.password;
+  const confirmPassword = input.confirmPassword;
+  const reason = input.reason.trim();
+
+  if (displayName.length < 1 || displayName.length > 100) {
+    return { ok: false, error: 'Vui lòng nhập họ và tên (1–100 ký tự).' };
+  }
+  if (department.length < 1 || department.length > 100) {
+    return { ok: false, error: 'Vui lòng nhập bộ phận hoặc xưởng làm việc (1–100 ký tự).' };
+  }
+  if (email.length < 5 || email.length > 120 || !EMAIL_PATTERN.test(email)) {
+    return { ok: false, error: 'Địa chỉ email không hợp lệ (5–120 ký tự).' };
+  }
+  if (password.length < 6) {
+    return { ok: false, error: 'Mật khẩu phải có ít nhất 6 ký tự.' };
+  }
+  if (password.length > 128) {
+    return { ok: false, error: 'Mật khẩu tối đa 128 ký tự.' };
+  }
+  if (password !== confirmPassword) {
+    return { ok: false, error: 'Mật khẩu xác nhận không khớp.' };
+  }
+  if (reason.length > 300) {
+    return { ok: false, error: 'Ghi chú / lý do đăng ký tối đa 300 ký tự.' };
+  }
+
+  return {
+    ok: true,
+    value: {
+      displayName,
+      department,
+      email,
+      password,
+      reason,
+    },
+  };
+}
+
+export function validateResetEmailInput(
+  emailRaw: string,
+): { ok: true; email: string } | { ok: false; error: string } {
+  const email = emailRaw.trim().toLowerCase();
+  if (email.length < 5 || email.length > 120 || !EMAIL_PATTERN.test(email)) {
+    return { ok: false, error: 'Vui lòng nhập địa chỉ email đã đăng ký hợp lệ.' };
+  }
+  return { ok: true, email };
+}
+
+export function extractFirebaseAuthCode(error: unknown): string {
+  if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
+    return error.code;
+  }
+  if (error instanceof Error) {
+    const match = /\((auth\/[a-z0-9-]+)\)/i.exec(error.message);
+    if (match) return match[1].toLowerCase();
+  }
+  return '';
+}
+
+export function shouldFallbackToRedirect(error: unknown, isInIframe: boolean): boolean {
+  if (isInIframe) return false;
+  const code = extractFirebaseAuthCode(error);
+  return (
+    code === 'auth/popup-blocked' ||
+    code === 'auth/operation-not-supported-in-this-environment'
+  );
+}
+
+export function formatFirebaseAuthError(error: unknown, currentHostname = ''): string {
+  const code = extractFirebaseAuthCode(error);
+  const host = currentHostname.trim();
+
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return host
+        ? `Tên miền "${host}" chưa được cấp phép đăng nhập trong Firebase. Quản trị viên cần thêm "${host}" vào Firebase Console → Authentication → Settings → Authorized domains.`
+        : 'Tên miền hiện tại chưa được cấp phép đăng nhập trong Firebase Console → Authentication → Settings → Authorized domains.';
+    case 'auth/popup-blocked':
+      return 'Trình duyệt đang chặn cửa sổ bật lên (Popup) đăng nhập Google. Vui lòng cho phép Popup cho trang này hoặc thử lại.';
+    case 'auth/popup-closed-by-user':
+      return 'Bạn đã đóng cửa sổ đăng nhập Google trước khi hoàn tất. Vui lòng thử lại.';
+    case 'auth/cancelled-popup-request':
+      return 'Yêu cầu đăng nhập trước đó đã bị hủy do mở nhiều cửa sổ cùng lúc. Vui lòng nhấn lại nút đăng nhập.';
+    case 'auth/operation-not-allowed':
+      return 'Phương thức đăng nhập bằng Email/Mật khẩu chưa được bật trong Firebase Console. Quản trị viên cần bật tại Authentication → Sign-in method → Email/Password.';
+    case 'auth/email-already-in-use':
+      return 'Địa chỉ email này đã được đăng ký trước đó. Vui lòng chuyển sang tab Đăng nhập hoặc dùng Quên mật khẩu.';
+    case 'auth/invalid-email':
+      return 'Địa chỉ email không đúng định dạng.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Email hoặc mật khẩu không chính xác. Nếu tài khoản tạo bằng Google, hãy dùng nút "Sign in with Google".';
+    case 'auth/weak-password':
+      return 'Mật khẩu quá yếu. Vui lòng đặt mật khẩu tối thiểu 6 ký tự (nên kết hợp chữ và số).';
+    case 'auth/account-exists-with-different-credential':
+      return 'Email này đã liên kết với một phương thức đăng nhập khác (Google hoặc Email/Mật khẩu). Vui lòng đăng nhập bằng phương thức ban đầu.';
+    case 'auth/too-many-requests':
+      return 'Bạn thao tác quá nhiều lần liên tiếp. Vui lòng chờ vài phút rồi thử lại.';
+    case 'auth/network-request-failed':
+      return 'Không thể kết nối máy chủ xác thực Google/Firebase. Vui lòng kiểm tra kết nối mạng và thử lại.';
+    case 'auth/user-disabled':
+      return 'Tài khoản này đã bị vô hiệu hóa bởi quản trị viên.';
+    default:
+      if (error instanceof Error && error.message && !error.message.startsWith('Firebase:')) {
+        return error.message;
+      }
+      return 'Không thể hoàn tất xác thực tài khoản lúc này. Vui lòng thử lại sau.';
+  }
+}

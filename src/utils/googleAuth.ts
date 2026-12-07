@@ -1,12 +1,20 @@
 import { getApps, initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  createUserWithEmailAndPassword,
   getAuth,
+  getRedirectResult,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { shouldFallbackToRedirect } from './authValidation';
 
 export const SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
@@ -14,11 +22,13 @@ export const SCOPES = [
 
 export const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
+auth.languageCode = 'vi';
 
 const basicProvider = new GoogleAuthProvider();
 basicProvider.setCustomParameters({ prompt: 'select_account' });
 
 const sheetsProvider = new GoogleAuthProvider();
+sheetsProvider.setCustomParameters({ prompt: 'select_account' });
 for (const scope of SCOPES) {
   sheetsProvider.addScope(scope);
 }
@@ -27,6 +37,15 @@ for (const scope of SCOPES) {
 let isSigningIn = false;
 // Strictly in-memory OAuth access token cache (never written to localStorage/sessionStorage).
 let cachedAccessToken: string | null = null;
+
+function isRunningInIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
 
 export function subscribeAuthUser(callback: (user: User | null) => void): () => void {
   return onAuthStateChanged(auth, callback);
@@ -51,14 +70,74 @@ export function initAuth(
   });
 }
 
-export async function signInForAppAccess(): Promise<{ user: User; accessToken: string | null }> {
+export async function completeGoogleRedirectIfNeeded(): Promise<User | null> {
+  if (isRunningInIframe()) return null;
+  const result = await getRedirectResult(auth);
+  if (!result) return null;
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (credential?.accessToken) {
+    cachedAccessToken = credential.accessToken;
+  }
+  return result.user;
+}
+
+export async function signInForAppAccess(): Promise<{
+  user: User | null;
+  accessToken: string | null;
+  redirected?: boolean;
+}> {
+  if (isSigningIn) {
+    return { user: auth.currentUser, accessToken: cachedAccessToken };
+  }
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, basicProvider);
     return { user: result.user, accessToken: cachedAccessToken };
+  } catch (err) {
+    if (shouldFallbackToRedirect(err, isRunningInIframe())) {
+      await signInWithRedirect(auth, basicProvider);
+      return { user: null, accessToken: null, redirected: true };
+    }
+    throw err;
   } finally {
     isSigningIn = false;
   }
+}
+
+export async function registerWithEmailPassword(
+  email: string,
+  password: string,
+  displayName: string,
+): Promise<User> {
+  const credential = await createUserWithEmailAndPassword(auth, email, password);
+  if (displayName.trim()) {
+    await updateProfile(credential.user, { displayName: displayName.trim() });
+  }
+  await sendEmailVerification(credential.user);
+  return credential.user;
+}
+
+export async function signInWithEmailPassword(email: string, password: string): Promise<User> {
+  const credential = await signInWithEmailAndPassword(auth, email, password);
+  return credential.user;
+}
+
+export async function sendPasswordReset(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email);
+}
+
+export async function resendVerificationEmail(): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('Phiên đăng nhập không tồn tại. Vui lòng đăng nhập lại.');
+  }
+  await sendEmailVerification(auth.currentUser);
+}
+
+export async function reloadAuthUser(): Promise<User | null> {
+  if (!auth.currentUser) return null;
+  await auth.currentUser.reload();
+  await auth.currentUser.getIdToken(true);
+  return auth.currentUser;
 }
 
 export async function googleSignIn(): Promise<{ user: User; accessToken: string }> {

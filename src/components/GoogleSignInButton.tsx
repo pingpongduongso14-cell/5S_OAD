@@ -2,19 +2,23 @@ interface GoogleSignInButtonProps {
   onClick: () => void;
   disabled?: boolean;
   label?: string;
+  fullWidth?: boolean;
 }
 
 export function GoogleSignInButton({
   onClick,
   disabled = false,
   label = 'Sign in with Google',
+  fullWidth = false,
 }: GoogleSignInButtonProps) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="gsi-material-button inline-flex items-center justify-center gap-3 h-11 px-4 rounded-lg bg-white border border-slate-300 text-slate-800 text-sm font-medium shadow-xs hover:bg-slate-50 hover:border-slate-400 active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 disabled:opacity-60 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+      className={`gsi-material-button inline-flex items-center justify-center gap-3 h-11 px-4 rounded-lg bg-white border border-slate-300 text-slate-800 text-sm font-medium shadow-xs hover:bg-slate-50 hover:border-slate-400 active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 disabled:opacity-60 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 ${
+        fullWidth ? 'w-full' : ''
+      }`}
     >
       <span className="gsi-material-button-icon w-5 h-5 shrink-0 flex items-center justify-center">
         <svg

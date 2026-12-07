@@ -254,7 +254,7 @@ export function validateAuthorizedUserInput(
   const note = input.note.trim();
 
   if (email.length < 5 || email.length > 120 || !EMAIL_PATTERN.test(email)) {
-    return { ok: false, error: 'Địa chỉ email Google không hợp lệ (5–120 ký tự).' };
+    return { ok: false, error: 'Địa chỉ email không hợp lệ (5–120 ký tự).' };
   }
   if (displayName.length < 1 || displayName.length > 100) {
     return { ok: false, error: 'Họ và tên phải có từ 1 đến 100 ký tự.' };

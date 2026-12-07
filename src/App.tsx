@@ -60,10 +60,20 @@ import {
   sortAreasByCode,
 } from './utils/fiveSLogic';
 import {
+  formatFirebaseAuthError,
+  type ValidatedRegistration,
+} from './utils/authValidation';
+import {
+  completeGoogleRedirectIfNeeded,
   googleSignIn,
   initAuth,
   logout,
+  registerWithEmailPassword,
+  reloadAuthUser,
+  resendVerificationEmail,
+  sendPasswordReset,
   signInForAppAccess,
+  signInWithEmailPassword,
   subscribeAuthUser,
 } from './utils/googleAuth';
 import {
@@ -191,10 +201,29 @@ function FiveSWorkspace() {
 
   // Firebase Auth & RBAC state
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authRevision, setAuthRevision] = useState<number>(0);
   const [authReady, setAuthReady] = useState<boolean>(previewMode);
   const [ownAuthDoc, setOwnAuthDoc] = useState<AuthorizedUserRecord | null>(null);
   const [ownAuthLoaded, setOwnAuthLoaded] = useState<boolean>(previewMode);
   const [ownAccessRequest, setOwnAccessRequest] = useState<AccessRequestRecord | null>(null);
+  const [pendingRegDraft, setPendingRegDraft] = useState<AccessRequestInput | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = window.sessionStorage.getItem('5s_oad_pending_reg_draft');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<AccessRequestInput>;
+      if (parsed.displayName || parsed.department) {
+        return {
+          displayName: String(parsed.displayName ?? ''),
+          department: String(parsed.department ?? ''),
+          reason: String(parsed.reason ?? ''),
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
   const [isAppSigningIn, setIsAppSigningIn] = useState<boolean>(false);
   const [appAuthError, setAppAuthError] = useState<string>('');
   const [firestoreFatalError, setFirestoreFatalError] = useState<Error | null>(null);
@@ -228,11 +257,27 @@ function FiveSWorkspace() {
     throw firestoreFatalError;
   }
 
-  // Subscribe to Firebase Auth state for Login Gate
+  // Subscribe to Firebase Auth state & resolve Google redirect result if returning from redirect
   useEffect(() => {
     if (previewMode) return;
+    let active = true;
+    void completeGoogleRedirectIfNeeded()
+      .then((redirectedUser) => {
+        if (active && redirectedUser) {
+          setAuthUser(redirectedUser);
+          setAuthRevision((v) => v + 1);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          const host = typeof window !== 'undefined' ? window.location.hostname : '';
+          setAppAuthError(formatFirebaseAuthError(err, host));
+        }
+      });
+
     const unsubscribe = subscribeAuthUser((user) => {
       setAuthUser(user);
+      setAuthRevision((v) => v + 1);
       setAuthReady(true);
       if (!user) {
         setOwnAuthDoc(null);
@@ -240,7 +285,10 @@ function FiveSWorkspace() {
         setOwnAccessRequest(null);
       }
     });
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [previewMode]);
 
   // Keep Google Sheets OAuth token readiness synced
@@ -292,12 +340,16 @@ function FiveSWorkspace() {
       (err) => {
         setOwnAuthLoaded(true);
         if (!isOwner) {
-          setFirestoreFatalError(err);
+          setAppAuthError(
+            'Không thể đọc trạng thái phân quyền tài khoản từ hệ thống. Hãy nhấn "Kiểm tra lại quyền" hoặc đăng xuất và đăng nhập lại.',
+          );
+        } else {
+          console.error(err);
         }
       },
     );
     return unsubscribe;
-  }, [previewMode, authReady, authUser]);
+  }, [previewMode, authReady, authUser, authRevision]);
 
   const effectiveAccess = useMemo(() => {
     if (previewMode) {
@@ -340,7 +392,7 @@ function FiveSWorkspace() {
       ownAuthDoc,
       authUser?.displayName ?? '',
     );
-  }, [previewMode, authUser, ownAuthDoc]);
+  }, [previewMode, authUser, ownAuthDoc, authRevision]);
 
   const isAdmin = effectiveAccess.authorized && canManageAccess(effectiveAccess.role);
   const canEdit = effectiveAccess.authorized && canEditFiveS(effectiveAccess.role);
@@ -542,18 +594,86 @@ function FiveSWorkspace() {
     setAppAuthError('');
     try {
       const result = await signInForAppAccess();
-      setAuthUser(result.user);
+      if (result.redirected) {
+        return;
+      }
+      if (result.user) {
+        setAuthUser(result.user);
+        setAuthRevision((v) => v + 1);
+      }
       if (result.accessToken) {
         setNeedsGoogleAuth(false);
       }
     } catch (err) {
-      setAppAuthError(
-        err instanceof Error
-          ? err.message
-          : 'Không thể hoàn tất đăng nhập Google. Vui lòng thử lại.',
-      );
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      setAppAuthError(formatFirebaseAuthError(err, host));
     } finally {
       setIsAppSigningIn(false);
+    }
+  };
+
+  const handleEmailSignIn = async (email: string, password: string) => {
+    setAppAuthError('');
+    try {
+      const user = await signInWithEmailPassword(email, password);
+      setAuthUser(user);
+      setAuthRevision((v) => v + 1);
+    } catch (err) {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      throw new Error(formatFirebaseAuthError(err, host));
+    }
+  };
+
+  const handleRegisterEmail = async (input: ValidatedRegistration) => {
+    setAppAuthError('');
+    try {
+      const draft: AccessRequestInput = {
+        displayName: input.displayName,
+        department: input.department,
+        reason: input.reason,
+      };
+      setPendingRegDraft(draft);
+      try {
+        window.sessionStorage.setItem('5s_oad_pending_reg_draft', JSON.stringify(draft));
+      } catch {
+        // Ignore storage quota errors
+      }
+      const user = await registerWithEmailPassword(input.email, input.password, input.displayName);
+      setAuthUser(user);
+      setAuthRevision((v) => v + 1);
+    } catch (err) {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      throw new Error(formatFirebaseAuthError(err, host));
+    }
+  };
+
+  const handleSendPasswordReset = async (email: string) => {
+    try {
+      await sendPasswordReset(email);
+    } catch (err) {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      throw new Error(formatFirebaseAuthError(err, host));
+    }
+  };
+
+  const handleResendVerification = async () => {
+    try {
+      await resendVerificationEmail();
+    } catch (err) {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      throw new Error(formatFirebaseAuthError(err, host));
+    }
+  };
+
+  const handleRecheckVerification = async (): Promise<boolean> => {
+    try {
+      const refreshed = await reloadAuthUser();
+      setAuthUser(refreshed);
+      setAuthRevision((v) => v + 1);
+      return Boolean(refreshed?.emailVerified);
+    } catch (err) {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      throw new Error(formatFirebaseAuthError(err, host));
     }
   };
 
@@ -567,8 +687,15 @@ function FiveSWorkspace() {
     }
     await logout();
     setAuthUser(null);
+    setAuthRevision((v) => v + 1);
     setOwnAuthDoc(null);
     setOwnAccessRequest(null);
+    setPendingRegDraft(null);
+    try {
+      window.sessionStorage.removeItem('5s_oad_pending_reg_draft');
+    } catch {
+      // Ignore storage errors
+    }
     setNeedsGoogleAuth(true);
     setGoogleAuthError('');
     setAppAuthError('');
@@ -577,6 +704,12 @@ function FiveSWorkspace() {
 
   const handleRecheckAccess = async () => {
     if (!authUser?.email) return;
+    setAppAuthError('');
+    const refreshed = await reloadAuthUser();
+    if (refreshed) {
+      setAuthUser(refreshed);
+      setAuthRevision((v) => v + 1);
+    }
     const fresh = await fetchOwnAuthorizationOnce(authUser.email);
     setOwnAuthDoc(fresh);
   };
@@ -584,6 +717,12 @@ function FiveSWorkspace() {
   const handleSubmitAccessRequest = async (input: AccessRequestInput) => {
     if (!authUser?.uid || !authUser.email) return;
     await submitOwnAccessRequest(authUser.uid, authUser.email, input);
+    setPendingRegDraft(null);
+    try {
+      window.sessionStorage.removeItem('5s_oad_pending_reg_draft');
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   // Google Sheets reconnect handler
@@ -593,13 +732,11 @@ function FiveSWorkspace() {
     try {
       const result = await googleSignIn();
       setAuthUser(result.user);
+      setAuthRevision((v) => v + 1);
       setNeedsGoogleAuth(false);
     } catch (err) {
-      setGoogleAuthError(
-        err instanceof Error
-          ? err.message
-          : 'Không thể hoàn tất đăng nhập Google. Vui lòng thử lại.',
-      );
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      setGoogleAuthError(formatFirebaseAuthError(err, host));
     } finally {
       setIsGoogleLoggingIn(false);
     }
@@ -1027,7 +1164,7 @@ function FiveSWorkspace() {
     setItemModalOpen(true);
   };
 
-  // Gate the entire application behind Google Sign-In & Firestore Authorization
+  // Gate the entire application behind Firebase Auth (Google / Email) & Firestore Authorization
   const isCheckingGate = !previewMode && (!authReady || (Boolean(authUser) && !ownAuthLoaded));
   if (!previewMode && (isCheckingGate || !effectiveAccess.authorized)) {
     return (
@@ -1037,9 +1174,16 @@ function FiveSWorkspace() {
         userDisplayName={authUser?.displayName ?? null}
         accessResult={effectiveAccess}
         ownRequest={ownAccessRequest}
+        initialRequestDraft={pendingRegDraft}
         isSigningIn={isAppSigningIn}
         authError={appAuthError}
-        onSignIn={handleAppSignIn}
+        onClearAuthError={() => setAppAuthError('')}
+        onSignInGoogle={handleAppSignIn}
+        onSignInEmail={handleEmailSignIn}
+        onRegisterEmail={handleRegisterEmail}
+        onSendPasswordReset={handleSendPasswordReset}
+        onResendVerification={handleResendVerification}
+        onRecheckVerification={handleRecheckVerification}
         onSignOut={handleSignOut}
         onRecheckAccess={handleRecheckAccess}
         onSubmitRequest={handleSubmitAccessRequest}
