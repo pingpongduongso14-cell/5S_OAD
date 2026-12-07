@@ -108,7 +108,7 @@ export function LoginGate({
             <ClipboardCheck className="h-6 w-6" />
           </div>
           <h1 className="mt-4 text-lg font-bold tracking-tight text-slate-900">
-            Hệ Thống Theo Dõi Vệ Sinh 5S
+            5S_OAD
           </h1>
           <p className="mt-2 text-sm text-slate-500">
             Đang kiểm tra phiên đăng nhập và quyền truy cập...
@@ -136,7 +136,7 @@ export function LoginGate({
                 </span>
               </div>
               <h1 className="mt-4 text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
-                Hệ Thống Theo Dõi Vệ Sinh 5S
+                5S_OAD
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-slate-300">
                 Quản lý chấm điểm vệ sinh định kỳ ngày, tuần, tháng theo khu vực, lưu ảnh minh
@@ -249,7 +249,7 @@ export function LoginGate({
             ? 'Hệ thống chỉ chấp nhận tài khoản Google có địa chỉ email đã được xác minh.'
             : isRevoked
               ? 'Quản trị viên đã tạm ngưng quyền truy cập của email này. Vui lòng liên hệ quản trị viên hoặc gửi yêu cầu xem xét lại.'
-              : 'Email của bạn chưa nằm trong danh sách được phép truy cập Hệ Thống Theo Dõi Vệ Sinh 5S. Hãy gửi yêu cầu để quản trị viên phê duyệt.'}
+              : 'Email của bạn chưa nằm trong danh sách được phép truy cập ứng dụng 5S_OAD. Hãy gửi yêu cầu để quản trị viên phê duyệt.'}
         </p>
 
         {/* Existing request status box */}

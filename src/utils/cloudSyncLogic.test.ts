@@ -16,7 +16,7 @@ import {
 } from './cloudSyncLogic';
 import { createSeedState } from '../data/seedData';
 
-test('resolveShareableAppUrl and resolvePackagedShareUrl return 5S_HCNSTP packaged links cleanly', () => {
+test('resolveShareableAppUrl and resolvePackagedShareUrl return 5S_OAD packaged links cleanly', () => {
   assert.equal(resolveShareableAppUrl('http://localhost:3000'), PUBLISHED_APP_URL);
   assert.equal(
     resolveShareableAppUrl(
@@ -33,17 +33,17 @@ test('resolveShareableAppUrl and resolvePackagedShareUrl return 5S_HCNSTP packag
     `${PUBLISHED_APP_URL}/?app=${APP_PACKAGE_NAME}`,
   );
   assert.equal(
-    resolvePackagedShareUrl('https://custom.5s-lab.vn/', '5S_HCNSTP'),
-    'https://custom.5s-lab.vn/?app=5S_HCNSTP',
+    resolvePackagedShareUrl('https://custom.5s-lab.vn/', '5S_OAD'),
+    'https://custom.5s-lab.vn/?app=5S_OAD',
   );
   assert.equal(
-    resolvePackagedShareUrl('https://labteam.github.io', '5S_HCNSTP', '/5S_HCNSTP/'),
-    'https://labteam.github.io/5S_HCNSTP/?app=5S_HCNSTP',
+    resolvePackagedShareUrl('https://labteam.github.io', '5S_OAD', '/5S_OAD/'),
+    'https://labteam.github.io/5S_OAD/?app=5S_OAD',
   );
 
-  const html = buildShortcutHtmlContent(`${PUBLISHED_APP_URL}/?app=5S_HCNSTP`, '5S_HCNSTP');
-  assert.ok(html.includes('<title>5S_HCNSTP'));
-  assert.ok(html.includes(`${PUBLISHED_APP_URL}/?app=5S_HCNSTP`));
+  const html = buildShortcutHtmlContent(`${PUBLISHED_APP_URL}/?app=5S_OAD`, '5S_OAD');
+  assert.ok(html.includes('<title>5S_OAD</title>'));
+  assert.ok(html.includes(`${PUBLISHED_APP_URL}/?app=5S_OAD`));
 });
 
 test('toFirestoreRecordId and fromFirestoreRecordId roundtrip cleanly', () => {

@@ -81,7 +81,7 @@ export function Sidebar({
       <div className="flex items-center justify-between px-5 h-16 border-b border-slate-200 shrink-0">
         <div className="min-w-0">
           <span className="block font-bold text-base tracking-tight text-slate-900 whitespace-nowrap truncate">
-            Theo Dõi Vệ Sinh 5S
+            5S_OAD
           </span>
         </div>
         <button

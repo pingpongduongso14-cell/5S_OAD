@@ -9,7 +9,7 @@ import type {
 } from '../types/fiveS';
 import { createStorageKey, sortAreasByCode } from './fiveSLogic';
 
-export const APP_PACKAGE_NAME = '5S_HCNSTP';
+export const APP_PACKAGE_NAME = '5S_OAD';
 
 export const PUBLISHED_APP_URL =
   'https://ais-pre-jw7y2exyz3jxfjgqhqsiwg-825476165305.asia-northeast1.run.app';
@@ -130,7 +130,7 @@ export function buildShortcutHtmlContent(
     <meta charset="UTF-8" />
     <meta http-equiv="refresh" content="0; url=${safeHref}" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>${safeName} — Hệ Thống Theo Dõi Vệ Sinh 5S</title>
+    <title>${safeName}</title>
     <style>
       body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 24px; }
       .card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px; max-width: 440px; width: 100%; text-align: center; }
@@ -144,7 +144,7 @@ export function buildShortcutHtmlContent(
   <body>
     <div class="card">
       <h1>${safeName}</h1>
-      <p>Đang mở ứng dụng dùng chung <strong>${safeName}</strong> (Hệ thống Theo dõi Vệ sinh 5S — BHVS 002/1)...</p>
+      <p>Đang mở ứng dụng dùng chung <strong>${safeName}</strong> (Theo dõi vệ sinh 5S — BHVS 002/1)...</p>
       <a href="${safeHref}">Mở ứng dụng ${safeName}</a>
     </div>
   </body>

@@ -257,12 +257,12 @@ function FiveSWorkspace() {
     return unsubscribe;
   }, []);
 
-  // Show packaged app name (e.g. 5S_HCNSTP) in browser tab title when opened from packaged link
+  // Show packaged app name (e.g. 5S_OAD) in browser tab title when opened from packaged link
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const appPkg = new URLSearchParams(window.location.search).get('app')?.trim();
     if (appPkg && /^[a-zA-Z0-9_-]{2,40}$/.test(appPkg)) {
-      document.title = `${appPkg} — Hệ Thống Theo Dõi Vệ Sinh 5S (BHVS 002/1)`;
+      document.title = appPkg;
     }
   }, []);
 
@@ -1089,7 +1089,7 @@ function FiveSWorkspace() {
 
             <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-slate-500 hidden sm:inline whitespace-nowrap">
-                Hệ thống 5S
+                5S_OAD
               </span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 /
