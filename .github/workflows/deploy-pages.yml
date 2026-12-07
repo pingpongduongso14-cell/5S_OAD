@@ -1,4 +1,4 @@
-name: Deploy 5S_HCNSTP to GitHub Pages
+name: Deploy 5S_OAD to GitHub Pages
 
 on:
   push:
