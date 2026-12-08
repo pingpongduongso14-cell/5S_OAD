@@ -19,6 +19,7 @@ interface SopGuideViewProps {
   onNavigate: (tab: TabId) => void;
   isAdmin?: boolean;
   canViewFeedback?: boolean;
+  canManageProposals?: boolean;
 }
 
 interface ModuleSummary {
@@ -58,13 +59,13 @@ const APP_MODULES: ModuleSummary[] = [
     tab: 'feedback',
     code: 'PHẢN ÁNH 5S',
     label: 'Phản ánh',
-    desc: 'Mọi tài khoản đều tạo được phản ánh 5S mới kèm ảnh và gửi email đến Trưởng phòng (Google hoặc email công ty). Kết quả xử lý chỉ Quản trị viên & Giám sát được xem.',
+    desc: 'Mọi tài khoản đều tạo được phản ánh 5S mới kèm ảnh, chọn khu vực/Lab/tầng và mục Gửi đến Trưởng phòng. Kết quả xử lý chỉ Quản trị viên & Giám sát được xem.',
   },
   {
     tab: 'proposal',
     code: 'KIẾN NGHỊ 5S',
     label: 'Kiến nghị',
-    desc: 'Đề xuất thay đổi khu vực phụ trách, cải tiến quy trình thực hiện hoặc đề xuất giải pháp 5S và gửi toàn bộ nội dung đến email Trưởng phòng.',
+    desc: 'Đề xuất thay đổi khu vực phụ trách, cải tiến quy trình thực hiện hoặc đề xuất giải pháp 5S và gửi toàn bộ nội dung đến email Trưởng phòng. Mọi tài khoản theo dõi kiến nghị của mình; Quản trị & Giám sát phê duyệt toàn hệ thống.',
   },
   {
     tab: 'archive',
@@ -92,25 +93,25 @@ const RBAC_ROLES = [
     role: 'Quản trị viên (Admin)',
     scope: 'Toàn hệ thống',
     summary:
-      'Toàn quyền chấm 5S, quản lý DATA, sao lưu Cloud, đồng bộ Google Sheets, đánh giá Trưởng Labo, xử lý Phản ánh và quản trị Phân quyền.',
+      'Toàn quyền chấm 5S, quản lý DATA, sao lưu Cloud, đồng bộ Google Sheets, đánh giá Trưởng Labo, xử lý Phản ánh, phê duyệt toàn bộ Kiến nghị và cấu hình Phân quyền / Email Trưởng phòng.',
   },
   {
     role: 'Giám sát (Supervisor)',
     scope: 'Tất cả khu vực',
     summary:
-      'Chấm BHVS 002/1 & cập nhật nhân sự (G2:L4), tải ảnh & nhập xác nhận/đánh giá Trưởng Labo, xem và xử lý toàn bộ Phản ánh 5S (không sửa DATA hay Phân quyền).',
+      'Chấm BHVS 002/1 & cập nhật nhân sự (G2:L4), tải ảnh & đánh giá Trưởng Labo, xem và xử lý toàn bộ Phản ánh & Kiến nghị 5S trên toàn hệ thống (không sửa DATA hay Phân quyền).',
   },
   {
     role: 'Nhân sự thực hiện 5S (Auditor)',
     scope: 'Theo KV được phân công',
     summary:
-      'Chấm điểm BHVS 002/1 và tải ảnh minh chứng (3 thể loại) thuộc các khu vực được giao; tạo Phản ánh mới & gửi mail Trưởng phòng; các mục khác ở chế độ chỉ xem.',
+      'Chấm điểm BHVS 002/1 và tải ảnh minh chứng (3 thể loại) thuộc các khu vực được giao; tạo Phản ánh mới, gửi & theo dõi Kiến nghị cá nhân đến Trưởng phòng; ẩn đánh giá Trưởng Labo và kết quả Phản ánh chung.',
   },
   {
     role: 'Chỉ xem báo cáo (Viewer)',
-    scope: 'Chỉ xem & Phản ánh mới',
+    scope: 'Chỉ xem & Đề xuất/Phản ánh',
     summary:
-      'Xem Dashboard, phiếu BHVS 002/1, ảnh minh chứng và lịch sử lưu trữ; có quyền tạo Phản ánh 5S mới; không thấy đánh giá Trưởng Labo và danh sách kết quả Phản ánh.',
+      'Xem Dashboard, phiếu BHVS 002/1, ảnh minh chứng và Lưu trữ 5S; có quyền tạo Phản ánh mới và gửi/theo dõi Kiến nghị cá nhân đến Trưởng phòng; ẩn đánh giá Trưởng Labo và kết quả Phản ánh chung.',
   },
 ];
 
@@ -129,15 +130,21 @@ const OPERATIONAL_NOTES = [
   },
   {
     num: '03',
-    title: 'Bảo mật đánh giá Trưởng Labo & kết quả Phản ánh',
+    title: 'Bảo mật đánh giá Trưởng Labo & kết quả Phản ánh 5S',
     detail:
-      'Mục "Xác nhận của Trưởng Labo & Ghi chú đánh giá" (tại MINH CHỨNG 5S và BHVS 002/1) cùng danh sách kết quả xử lý tại PHẢN ÁNH 5S chỉ hiển thị với Quản trị viên và Giám sát. Mọi tài khoản đều có quyền tạo phản ánh mới và gửi nội dung đến email Trưởng phòng (Google hoặc email công ty).',
+      'Mục "Xác nhận của Trưởng Labo & Ghi chú đánh giá" (tại MINH CHỨNG 5S và BHVS 002/1) cùng danh sách kết quả xử lý tại PHẢN ÁNH 5S chỉ hiển thị với Quản trị viên và Giám sát. Mọi tài khoản đều có quyền tạo phản ánh mới và gửi qua mục Gửi đến Trưởng phòng.',
   },
   {
     num: '04',
+    title: 'Kiến nghị cải tiến & gửi toàn bộ nội dung đến Trưởng phòng',
+    detail:
+      'Tại KIẾN NGHỊ 5S, mọi tài khoản có thể đề xuất thay đổi khu vực phụ trách, cải tiến quy trình thực hiện hoặc đề xuất giải pháp kèm ảnh minh họa và gửi toàn bộ nội dung qua email Trưởng phòng (hỗ trợ Gmail Web và mail công ty). Quản trị viên & Giám sát xem, phản hồi và phê duyệt toàn bộ kiến nghị.',
+  },
+  {
+    num: '05',
     title: 'Sao lưu đám mây, LƯU TRỮ 5S & Google Sheets',
     detail:
-      'Dữ liệu chấm điểm, nhân sự và ảnh minh chứng được đồng bộ tự động lên Cloud theo thời gian thực. Quản trị viên sử dụng LƯU TRỮ 5S để chốt bản sao lưu đám mây / xuất JSON, chia sẻ liên kết 5S_OAD và dùng GOOGLE SHEETS để đồng bộ hai chiều với bảng tính doanh nghiệp.',
+      'Dữ liệu chấm điểm, nhân sự, phản ánh, kiến nghị và ảnh minh chứng được đồng bộ tự động lên Cloud theo thời gian thực. Quản trị viên sử dụng LƯU TRỮ 5S để chốt bản sao lưu đám mây / xuất JSON và dùng GOOGLE SHEETS để đồng bộ hai chiều với bảng tính doanh nghiệp.',
   },
 ];
 
@@ -145,6 +152,7 @@ export function SopGuideView({
   onNavigate,
   isAdmin = false,
   canViewFeedback = false,
+  canManageProposals = false,
 }: SopGuideViewProps) {
   return (
     <div className="space-y-8">
@@ -156,7 +164,7 @@ export function SopGuideView({
           Quy trình hướng dẫn sử dụng Hệ thống Theo dõi Vệ sinh 5S
         </h1>
         <p className="mt-1 text-sm text-slate-600 max-w-3xl">
-          Quy trình thao tác chuẩn phù hợp đầy đủ các phân hệ hiện hành của ứng dụng: từ đăng nhập phân quyền, theo dõi tổng quan, chấm điểm BHVS 002/1, tải ảnh minh chứng 3 thể loại, phản ánh sự cố đến lưu trữ Cloud và đồng bộ Google Sheets. Nhấn vào từng khối để mở màn hình tương ứng.
+          Quy trình thao tác chuẩn phù hợp đầy đủ các phân hệ hiện hành của ứng dụng: từ đăng nhập phân quyền 4 vai trò, theo dõi tổng quan, chấm điểm BHVS 002/1, tải ảnh minh chứng 3 thể loại, gửi Phản ánh hiện trường và Kiến nghị cải tiến đến Trưởng phòng, đến lưu trữ Cloud và đồng bộ Google Sheets. Nhấn vào từng khối để mở màn hình tương ứng.
         </p>
       </div>
 
@@ -257,10 +265,10 @@ export function SopGuideView({
             <div className="w-full max-w-xl rounded-lg bg-amber-50/80 border border-amber-300 px-5 py-4">
               <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
                 <Diamond className="w-4 h-4 fill-amber-200 text-amber-700 shrink-0" />
-                PHÁT SINH CẬP NHẬT DANH MỤC HOẶC PHẢN ÁNH HIỆN TRƯỜNG?
+                PHÁT SINH CẬP NHẬT DANH MỤC, PHẢN ÁNH HOẶC KIẾN NGHỊ CẢI TIẾN?
               </div>
               <p className="text-xs text-amber-900/80 mt-1.5 leading-relaxed">
-                Điều chỉnh danh mục khu vực/hạng mục (Quản trị viên) hoặc gửi phản ánh sự cố khẩn cấp đến Trưởng phòng (mọi tài khoản).
+                Điều chỉnh danh mục KV/hạng mục (Quản trị viên), gửi Phản ánh hiện trường hoặc gửi Kiến nghị thay đổi khu vực phụ trách / cải tiến quy trình / đề xuất giải pháp đến email Trưởng phòng (mọi tài khoản).
               </p>
 
               <div className="mt-3 pt-3 border-t border-amber-200 flex flex-wrap items-center justify-between gap-2.5 text-xs">
@@ -320,11 +328,11 @@ export function SopGuideView({
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-indigo-900">
                   <ShieldCheck className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
-                  4. XÁC NHẬN TRƯỞNG LABO &amp; XỬ LÝ PHẢN ÁNH (QUẢN TRỊ / GIÁM SÁT)
+                  4. ĐÁNH GIÁ TRƯỞNG LABO &amp; XỬ LÝ PHẢN ÁNH / KIẾN NGHỊ (QUẢN TRỊ / GIÁM SÁT)
                 </span>
               </div>
               <p className="text-xs text-indigo-950/85 mt-1.5 leading-relaxed">
-                Tài khoản <strong>Quản trị viên</strong> và <strong>Giám sát</strong> nhập <em>Xác nhận của Trưởng Labo &amp; Ghi chú đánh giá</em> ở cuối trang <strong>MINH CHỨNG 5S</strong>, đồng thời theo dõi/cập nhật kết quả xử lý tại <strong>PHẢN ÁNH 5S</strong> (nội dung này được ẩn bảo mật với các vai trò còn lại).
+                Tài khoản <strong>Quản trị viên</strong> và <strong>Giám sát</strong> nhập <em>Xác nhận của Trưởng Labo &amp; Ghi chú đánh giá</em> ở cuối trang <strong>MINH CHỨNG 5S</strong>, xử lý danh sách tại <strong>PHẢN ÁNH 5S</strong> và xem xét/phê duyệt toàn bộ đề xuất tại <strong>KIẾN NGHỊ 5S</strong> (nội dung đánh giá Trưởng Labo &amp; kết quả Phản ánh chung được ẩn bảo mật với các vai trò còn lại).
               </p>
               <div className="mt-2.5 flex flex-wrap gap-4 text-xs">
                 <button
@@ -342,6 +350,16 @@ export function SopGuideView({
                     className="inline-flex items-center gap-1 font-semibold text-indigo-800 hover:text-indigo-950 underline underline-offset-2"
                   >
                     Xem danh sách Phản ánh
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {canManageProposals && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('proposal')}
+                    className="inline-flex items-center gap-1 font-semibold text-indigo-800 hover:text-indigo-950 underline underline-offset-2"
+                  >
+                    Duyệt Kiến nghị 5S
                     <ArrowUpRight className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -490,8 +508,8 @@ export function SopGuideView({
             <Info className="w-4 h-4 text-teal-800 shrink-0 mt-0.5" />
             <p className="text-xs text-teal-950 leading-relaxed">
               <strong>Mẹo nhanh:</strong> Khi chụp ảnh minh chứng bằng điện thoại tại{' '}
-              <strong>MINH CHỨNG 5S</strong>, hệ thống tự động nén và lưu ngay sau khi chọn ảnh mà không cần cuộn xuống cuối trang; bạn có thể chuyển sang{' '}
-              <strong>BHVS 002/1</strong> để kiểm tra ảnh hiển thị ngay lập tức.
+              <strong>MINH CHỨNG 5S</strong>, hệ thống tự động nén và lưu ngay sau khi chọn ảnh; còn khi tạo{' '}
+              <strong>PHẢN ÁNH 5S</strong> hoặc <strong>KIẾN NGHỊ 5S</strong>, hệ thống tự động mở bản nháp toàn bộ nội dung để gửi ngay qua Gmail hoặc ứng dụng email công ty đến Trưởng phòng.
             </p>
           </div>
 

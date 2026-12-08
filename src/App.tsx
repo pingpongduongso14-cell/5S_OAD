@@ -2036,7 +2036,7 @@ function FiveSWorkspace() {
               <ClipboardCheck className="h-4 w-4 shrink-0 text-indigo-700" />
               <span>
                 <strong>{formatRolesLabel(effectiveAccess.roles, 'full')}</strong> · Bạn có quyền
-                giám sát, ghi nhận &amp; theo dõi <strong>Phản ánh 5S</strong>, cập nhật phiếu theo
+                giám sát, ghi nhận &amp; theo dõi <strong>Phản ánh &amp; Kiến nghị 5S</strong>, cập nhật phiếu theo
                 dõi 5S (BHVS 002/1), thông tin nhân sự phê duyệt (G2:L4) và ảnh minh chứng trên toàn
                 bộ khu vực (danh mục DATA và phân quyền chỉ xem).
               </span>
@@ -2234,6 +2234,7 @@ function FiveSWorkspace() {
               onNavigate={setActiveTab}
               isAdmin={isAdmin}
               canViewFeedback={canViewFeedback}
+              canManageProposals={canManageProposals}
             />
           )}
         </main>

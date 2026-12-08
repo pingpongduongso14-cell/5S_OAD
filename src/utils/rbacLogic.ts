@@ -74,13 +74,13 @@ export const ROLE_META: Record<
     label: 'Nhân sự thực hiện 5S',
     shortLabel: 'Thực hiện 5S',
     description:
-      'Được chấm điểm BHVS 002/1 và tải ảnh minh chứng (3 thể loại Trước/Sau 5S) trong phạm vi khu vực được phân công, gửi phản ánh 5S mới; không thấy đánh giá Trưởng Labo và chỉ xem các mục còn lại.',
+      'Được chấm điểm BHVS 002/1 và tải ảnh minh chứng (3 thể loại Trước/Sau 5S) trong phạm vi khu vực được phân công, gửi phản ánh và kiến nghị 5S mới; không thấy đánh giá Trưởng Labo và chỉ xem các mục còn lại.',
   },
   viewer: {
     label: 'Chỉ xem báo cáo',
     shortLabel: 'Chỉ xem',
     description:
-      'Xem bảng điều khiển, phiếu 5S, ảnh minh chứng, lịch sử lưu trữ và gửi phản ánh 5S mới (không xem nội dung phản ánh và đánh giá Trưởng Labo).',
+      'Xem bảng điều khiển, phiếu 5S, ảnh minh chứng, lịch sử lưu trữ và gửi phản ánh, kiến nghị 5S mới (không xem nội dung phản ánh chung hay kiến nghị của người khác và đánh giá Trưởng Labo).',
   },
 };
 

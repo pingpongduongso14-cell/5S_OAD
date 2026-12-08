@@ -384,144 +384,149 @@ export function BhvsSheetView({
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto matrix-scroll">
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                  <th className="sticky left-0 z-20 bg-slate-50 py-2.5 px-2.5 text-center font-semibold border-r border-slate-200 w-9">
-                    STT
-                  </th>
-                  <th className="sticky left-9 z-20 bg-slate-50 py-2.5 px-3 text-left font-semibold border-r border-slate-200 min-w-[210px] max-w-[240px]">
-                    Vị trí / Thiết bị &amp; Người thực hiện
-                  </th>
-                  <th className="py-2.5 px-2 text-left font-semibold border-r border-slate-200 whitespace-nowrap">
-                    Định kỳ
-                  </th>
-                  {daysArray.map((day) => {
-                    const wd = getWeekdayShort(year, month, day);
-                    const isSunday = wd === 'CN';
-                    const isFriday = wd === 'T6';
-                    const isLastDay = day === daysInMonth;
+          <>
+            <div className="no-print md:hidden px-4 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-medium text-teal-800">
+              Vuốt ngang bảng sang phải để chấm từng ngày (1–31) và xem tỷ lệ AE:AF →
+            </div>
+            <div className="overflow-x-auto matrix-scroll">
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <th className="md:sticky md:left-0 md:z-20 bg-slate-50 py-2.5 px-2.5 text-center font-semibold border-r border-slate-200 w-9">
+                      STT
+                    </th>
+                    <th className="md:sticky md:left-9 md:z-20 bg-slate-50 py-2.5 px-3 text-left font-semibold border-r border-slate-200 min-w-[180px] sm:min-w-[210px] max-w-[240px]">
+                      Vị trí / Thiết bị &amp; Người thực hiện
+                    </th>
+                    <th className="py-2.5 px-2 text-left font-semibold border-r border-slate-200 whitespace-nowrap">
+                      Định kỳ
+                    </th>
+                    {daysArray.map((day) => {
+                      const wd = getWeekdayShort(year, month, day);
+                      const isSunday = wd === 'CN';
+                      const isFriday = wd === 'T6';
+                      const isLastDay = day === daysInMonth;
+                      return (
+                        <th
+                          key={day}
+                          className={`py-2 px-0.5 text-center border-r border-slate-200 min-w-[28px] ${
+                            isSunday
+                              ? 'bg-slate-100/90 text-slate-400'
+                              : isFriday || isLastDay
+                                ? 'bg-teal-50/70 text-teal-900'
+                                : 'text-slate-700'
+                          }`}
+                        >
+                          <div className="font-mono font-semibold leading-tight tabular-nums">{day}</div>
+                          <div className="text-[10px] font-normal leading-tight mt-0.5">{wd}</div>
+                        </th>
+                      );
+                    })}
+                    <th className="md:sticky md:right-[98px] md:z-20 py-2.5 px-2.5 text-right font-semibold bg-slate-100 border-l border-slate-300 whitespace-nowrap w-[76px]">
+                      Tỷ lệ (AE)
+                    </th>
+                    <th className="md:sticky md:right-0 md:z-20 py-2.5 px-2.5 text-left font-semibold bg-slate-100 border-l border-slate-200 whitespace-nowrap w-[98px]">
+                      Trạng thái
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {areaItems.map((item, idx) => {
+                    const itemCompliance = computeItemCompliance(item, checksMap, year, month);
                     return (
-                      <th
-                        key={day}
-                        className={`py-2 px-0.5 text-center border-r border-slate-200 min-w-[28px] ${
-                          isSunday
-                            ? 'bg-slate-100/90 text-slate-400'
-                            : isFriday || isLastDay
-                              ? 'bg-teal-50/70 text-teal-900'
-                              : 'text-slate-700'
-                        }`}
-                      >
-                        <div className="font-mono font-semibold leading-tight tabular-nums">{day}</div>
-                        <div className="text-[10px] font-normal leading-tight mt-0.5">{wd}</div>
-                      </th>
-                    );
-                  })}
-                  <th className="sticky right-[98px] z-20 py-2.5 px-2.5 text-right font-semibold bg-slate-100 border-l border-slate-300 whitespace-nowrap w-[76px]">
-                    Tỷ lệ (AE)
-                  </th>
-                  <th className="sticky right-0 z-20 py-2.5 px-2.5 text-left font-semibold bg-slate-100 border-l border-slate-200 whitespace-nowrap w-[98px]">
-                    Trạng thái
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {areaItems.map((item, idx) => {
-                  const itemCompliance = computeItemCompliance(item, checksMap, year, month);
-                  return (
-                    <tr key={item.id} className="hover:bg-slate-50/70">
-                      <td className="sticky left-0 z-10 bg-white py-2 px-2.5 text-center font-mono text-slate-500 border-r border-slate-200 tabular-nums">
-                        {idx + 1}
-                      </td>
-                      <td className="sticky left-9 z-10 bg-white py-2 px-3 border-r border-slate-200">
-                        <div className="font-medium text-slate-900 leading-snug">{item.equipment}</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">{item.assignee}</div>
-                      </td>
-                      <td className="py-2 px-2 border-r border-slate-200 whitespace-nowrap text-slate-700 font-medium">
-                        {FREQUENCY_LABELS[item.frequency]}
-                      </td>
-                      {daysArray.map((day) => {
-                        const applicable = isDayApplicable(item.frequency, year, month, day);
-                        const checked = checksMap?.[item.id]?.[String(day)] === true;
-                        const wd = getWeekdayShort(year, month, day);
+                      <tr key={item.id} className="hover:bg-slate-50/70">
+                        <td className="md:sticky md:left-0 md:z-10 bg-white py-2 px-2.5 text-center font-mono text-slate-500 border-r border-slate-200 tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="md:sticky md:left-9 md:z-10 bg-white py-2 px-3 border-r border-slate-200">
+                          <div className="font-medium text-slate-900 leading-snug">{item.equipment}</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">{item.assignee}</div>
+                        </td>
+                        <td className="py-2 px-2 border-r border-slate-200 whitespace-nowrap text-slate-700 font-medium">
+                          {FREQUENCY_LABELS[item.frequency]}
+                        </td>
+                        {daysArray.map((day) => {
+                          const applicable = isDayApplicable(item.frequency, year, month, day);
+                          const checked = checksMap?.[item.id]?.[String(day)] === true;
+                          const wd = getWeekdayShort(year, month, day);
 
-                        if (!applicable) {
+                          if (!applicable) {
+                            return (
+                              <td
+                                key={day}
+                                className={`p-0.5 text-center border-r border-slate-100 select-none ${
+                                  wd === 'CN' ? 'bg-slate-100/60' : 'bg-slate-50/40'
+                                }`}
+                              >
+                                <span className="text-slate-300 font-mono" aria-label="Không áp dụng">
+                                  —
+                                </span>
+                              </td>
+                            );
+                          }
+
                           return (
                             <td
                               key={day}
-                              className={`p-0.5 text-center border-r border-slate-100 select-none ${
-                                wd === 'CN' ? 'bg-slate-100/60' : 'bg-slate-50/40'
-                              }`}
+                              className="p-0.5 text-center border-r border-slate-100"
                             >
-                              <span className="text-slate-300 font-mono" aria-label="Không áp dụng">
-                                —
-                              </span>
+                              <button
+                                type="button"
+                                role="checkbox"
+                                disabled={!canEditSelectedArea}
+                                aria-checked={checked}
+                                aria-label={`${item.equipment} — Ngày ${day}/${month} (${wd})`}
+                                title={
+                                  canEditSelectedArea
+                                    ? undefined
+                                    : 'Chỉ xem — khu vực ngoài phạm vi được phân công'
+                                }
+                                onClick={() =>
+                                  canEditSelectedArea && onToggleCheck(selectedArea.id, item.id, day)
+                                }
+                                className={`w-5 h-5 mx-auto rounded border flex items-center justify-center transition-colors ${
+                                  checked
+                                    ? canEditSelectedArea
+                                      ? 'bg-teal-700 border-teal-700 text-white hover:bg-teal-800'
+                                      : 'bg-teal-700/65 border-teal-700/65 text-white cursor-not-allowed'
+                                    : canEditSelectedArea
+                                      ? 'bg-white border-slate-300 text-transparent hover:border-teal-600'
+                                      : 'bg-slate-50 border-slate-200 text-transparent cursor-not-allowed'
+                                }`}
+                              >
+                                <Check className="w-3 h-3 stroke-[2.75]" />
+                              </button>
                             </td>
                           );
-                        }
-
-                        return (
-                          <td
-                            key={day}
-                            className="p-0.5 text-center border-r border-slate-100"
+                        })}
+                        <td className="md:sticky md:right-[98px] md:z-10 py-2 px-2.5 text-right font-mono font-semibold text-slate-900 bg-slate-50 border-l border-slate-300 tabular-nums whitespace-nowrap">
+                          {itemCompliance.rate.toFixed(1)}%
+                          <span className="block text-[10px] font-normal text-slate-400">
+                            {itemCompliance.completed}/{itemCompliance.totalApplicable}
+                          </span>
+                        </td>
+                        <td className="md:sticky md:right-0 md:z-10 py-2 px-2.5 bg-slate-50 border-l border-slate-200 whitespace-nowrap">
+                          <span
+                            className={`font-semibold ${
+                              itemCompliance.status === 'pass'
+                                ? 'text-emerald-700'
+                                : itemCompliance.status === 'warning'
+                                  ? 'text-amber-700'
+                                  : itemCompliance.status === 'fail'
+                                    ? 'text-red-700'
+                                    : 'text-slate-500'
+                            }`}
                           >
-                            <button
-                              type="button"
-                              role="checkbox"
-                              disabled={!canEditSelectedArea}
-                              aria-checked={checked}
-                              aria-label={`${item.equipment} — Ngày ${day}/${month} (${wd})`}
-                              title={
-                                canEditSelectedArea
-                                  ? undefined
-                                  : 'Chỉ xem — khu vực ngoài phạm vi được phân công'
-                              }
-                              onClick={() =>
-                                canEditSelectedArea && onToggleCheck(selectedArea.id, item.id, day)
-                              }
-                              className={`w-5 h-5 mx-auto rounded border flex items-center justify-center transition-colors ${
-                                checked
-                                  ? canEditSelectedArea
-                                    ? 'bg-teal-700 border-teal-700 text-white hover:bg-teal-800'
-                                    : 'bg-teal-700/65 border-teal-700/65 text-white cursor-not-allowed'
-                                  : canEditSelectedArea
-                                    ? 'bg-white border-slate-300 text-transparent hover:border-teal-600'
-                                    : 'bg-slate-50 border-slate-200 text-transparent cursor-not-allowed'
-                              }`}
-                            >
-                              <Check className="w-3 h-3 stroke-[2.75]" />
-                            </button>
-                          </td>
-                        );
-                      })}
-                      <td className="sticky right-[98px] z-10 py-2 px-2.5 text-right font-mono font-semibold text-slate-900 bg-slate-50 border-l border-slate-300 tabular-nums whitespace-nowrap">
-                        {itemCompliance.rate.toFixed(1)}%
-                        <span className="block text-[10px] font-normal text-slate-400">
-                          {itemCompliance.completed}/{itemCompliance.totalApplicable}
-                        </span>
-                      </td>
-                      <td className="sticky right-0 z-10 py-2 px-2.5 bg-slate-50 border-l border-slate-200 whitespace-nowrap">
-                        <span
-                          className={`font-semibold ${
-                            itemCompliance.status === 'pass'
-                              ? 'text-emerald-700'
-                              : itemCompliance.status === 'warning'
-                                ? 'text-amber-700'
-                                : itemCompliance.status === 'fail'
-                                  ? 'text-red-700'
-                                  : 'text-slate-500'
-                          }`}
-                        >
-                          {STATUS_LABELS[itemCompliance.status]}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                            {STATUS_LABELS[itemCompliance.status]}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 

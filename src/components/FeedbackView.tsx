@@ -545,12 +545,12 @@ export function FeedbackView({
       {canViewContent && (
         <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
           <div className="px-4 sm:px-5 py-3 bg-slate-50/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 text-xs text-slate-700 min-w-0">
-              <Mail className="w-4 h-4 text-teal-700 shrink-0" />
-              <span className="truncate">
+            <div className="flex items-start gap-2.5 text-xs text-slate-700 min-w-0">
+              <Mail className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
+              <span className="leading-relaxed break-words">
                 Email Trưởng phòng mặc định nhận phản ánh:{' '}
                 <strong className="text-slate-900">{emailSettings.departmentHeadName}</strong> ·{' '}
-                <span className="font-mono font-semibold text-teal-800">
+                <span className="font-mono font-semibold text-teal-800 break-all">
                   {emailSettings.departmentHeadEmail}
                 </span>
                 {emailSettings.ccEmails ? ` (CC: ${emailSettings.ccEmails})` : ''}
@@ -733,9 +733,9 @@ export function FeedbackView({
                   <p className="text-sm font-semibold text-emerald-950">
                     Đã gửi phản ánh mới thành công
                   </p>
-                  <p className="text-xs text-emerald-900 mt-0.5 truncate">
+                  <p className="text-xs text-emerald-900 mt-0.5 leading-relaxed break-words">
                     {lastSubmittedFeedback.title} · Người nhận:{' '}
-                    <span className="font-mono">
+                    <span className="font-mono break-all">
                       {lastSubmittedFeedback.notifyEmail || emailSettings.departmentHeadEmail}
                     </span>
                   </p>
@@ -1542,19 +1542,19 @@ export function FeedbackView({
                 </div>
               </div>
 
-              <div className="shrink-0 flex items-center justify-end gap-2.5 px-5 py-3.5 border-t border-slate-200 bg-slate-50/70">
+              <div className="shrink-0 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 px-5 py-3.5 border-t border-slate-200 bg-slate-50/70">
                 <button
                   type="button"
                   disabled={saving}
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+                  className="w-full sm:w-auto px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50 text-center"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
                   disabled={saving || uploadingPhoto}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 disabled:opacity-50"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 disabled:opacity-50"
                 >
                   {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                   {editingRecord ? 'Cập nhật phản ánh' : 'Lưu & Tạo email gửi Trưởng phòng'}
@@ -1690,11 +1690,11 @@ export function FeedbackView({
               )}
             </div>
 
-            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5 border-t border-slate-200 bg-slate-50/70">
+            <div className="shrink-0 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 px-5 py-3.5 border-t border-slate-200 bg-slate-50/70">
               <button
                 type="button"
                 onClick={() => void handleCopyEmailDraft()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
               >
                 {copiedDraft ? (
                   <>
@@ -1709,21 +1709,21 @@ export function FeedbackView({
                 )}
               </button>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
                 {isDraftEmailValid && (
                   <>
                     <a
                       href={buildGmailComposeUrl(emailDraft)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       Gửi qua Gmail Web
                     </a>
                     <a
                       href={buildMailtoUrl(emailDraft)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 transition-colors"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 transition-colors"
                     >
                       <Send className="w-3.5 h-3.5" />
                       Mở ứng dụng Email (Công ty / Mail)
@@ -1733,7 +1733,7 @@ export function FeedbackView({
                 <button
                   type="button"
                   onClick={() => setEmailDraft(null)}
-                  className="px-3 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900"
+                  className="w-full sm:w-auto px-3 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 text-center"
                 >
                   Đóng
                 </button>
