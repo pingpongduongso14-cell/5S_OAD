@@ -5,6 +5,7 @@ import {
   buildArchiveSheetRows,
   buildBhvsReportRows,
   buildDataSheetRows,
+  buildEvidenceSheetRows,
   extractSpreadsheetId,
   parseArchiveSheetRows,
   parseDataSheetRows,
@@ -71,6 +72,24 @@ test('BHVS 002/1 report builder emits valid header, day symbols, and evidence fo
   assert.equal(firstItemRow[9], '-');
   // Dec 1, 2026 is Tuesday -> checked in seed -> '☑'
   assert.equal(firstItemRow[4], '☑');
+
+  // 3 evidence categories emitted when includeEvaluation=true, and hidden when false
+  const flatTextWithEval = rows.map((r) => r.join(' | ')).join('\n');
+  assert.match(flatTextWithEval, /Tổng quan khu vực phụ trách/);
+  assert.match(flatTextWithEval, /Thiết bị \/ Dụng cụ/);
+  assert.match(flatTextWithEval, /Cơ sở hạ tầng/);
+  assert.match(flatTextWithEval, /Xác nhận Trưởng Labo/);
+
+  const redactedRows = buildBhvsReportRows(seed, DEFAULT_MONTH_KEY, 'area-line-a', false);
+  const flatRedacted = redactedRows.map((r) => r.join(' | ')).join('\n');
+  assert.equal(flatRedacted.includes('Xác nhận Trưởng Labo'), false);
+  assert.equal(flatRedacted.includes('Ghi chú đánh giá'), false);
+
+  const evRowsVisible = buildEvidenceSheetRows(seed, true);
+  assert.ok(evRowsVisible[0].includes('Trưởng Labo xác nhận'));
+  const evRowsHidden = buildEvidenceSheetRows(seed, false);
+  assert.equal(evRowsHidden[0].includes('Trưởng Labo xác nhận'), false);
+  assert.equal(evRowsHidden[0].includes('Ghi chú đánh giá'), false);
 });
 
 test('parseDataSheetRows guarantees unique area and item IDs even when sheet rows repeat Định kỳ', () => {

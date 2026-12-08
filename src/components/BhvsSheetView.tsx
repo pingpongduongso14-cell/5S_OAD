@@ -9,6 +9,13 @@ import {
 } from 'lucide-react';
 import type { FiveSState, PersonnelMeta } from '../types/fiveS';
 import {
+  EVIDENCE_CATEGORIES,
+  countEvidencePhotos,
+  hasAnyEvidenceDisplayableContent,
+  hasCategoryContent,
+  normalizeEvidenceCategories,
+} from '../utils/evidenceLogic';
+import {
   FREQUENCY_LABELS,
   STATUS_LABELS,
   computeAreaCompliance,
@@ -27,6 +34,7 @@ interface BhvsSheetViewProps {
   selectedAreaId: string;
   canManageCatalog: boolean;
   canEditPersonnel: boolean;
+  canEvaluateEvidence: boolean;
   canOperateArea: (areaId: string) => boolean;
   isScopedAuditor: boolean;
   onChangeMonth: (monthKey: string) => void;
@@ -43,6 +51,7 @@ export function BhvsSheetView({
   selectedAreaId,
   canManageCatalog,
   canEditPersonnel,
+  canEvaluateEvidence,
   canOperateArea,
   isScopedAuditor,
   onChangeMonth,
@@ -523,7 +532,7 @@ export function BhvsSheetView({
             <div className="flex items-center gap-2 text-xs text-slate-500">
               <span className="font-mono font-semibold text-slate-700">B48:AF54</span>
               <span aria-hidden="true">·</span>
-              <span>Đồng bộ tự động từ MINH CHỨNG 5S</span>
+              <span>Đồng bộ tự động từ MINH CHỨNG 5S (3 thể loại Trước / Sau 5S)</span>
             </div>
             <h2 id="bhvs-evidence-heading" className="text-base font-bold text-slate-900 mt-0.5">
               Ảnh minh chứng Trước / Sau 5S — {formatMonthLabel(monthKey)}
@@ -542,77 +551,139 @@ export function BhvsSheetView({
           </button>
         </div>
 
-        {evidence &&
-        (evidence.beforeImage || evidence.afterImage || evidence.confirmer || evidence.notes) ? (
-          <div className="p-6 space-y-5">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <div className="text-xs font-semibold text-slate-700 mb-2">Ảnh Trước 5S</div>
-                <div className="aspect-[16/9] rounded-lg border border-slate-200 bg-slate-100 overflow-hidden">
-                  {evidence.beforeImage ? (
-                    <img
-                      src={evidence.beforeImage}
-                      alt={`Ảnh Trước 5S tại ${selectedArea.name}`}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
-                      Chưa tải ảnh Trước 5S
-                    </div>
+        {evidence && hasAnyEvidenceDisplayableContent(evidence, canEvaluateEvidence) ? (
+          (() => {
+            const normalizedCats = normalizeEvidenceCategories(evidence);
+            const evCounts = countEvidencePhotos(evidence);
+            const categoriesToDisplay = EVIDENCE_CATEGORIES.filter((cat) =>
+              hasCategoryContent(normalizedCats[cat.id]),
+            );
+
+            return (
+              <div className="p-6 space-y-6">
+                {categoriesToDisplay.length > 0 ? (
+                  <div className="space-y-6">
+                    {categoriesToDisplay.map((cat) => {
+                      const catPhotos = normalizedCats[cat.id];
+                      const catStat = evCounts.perCategory[cat.id];
+                      return (
+                        <div
+                          key={cat.id}
+                          data-testid={`bhvs-evidence-cat-${cat.id}`}
+                          className="border border-slate-200 rounded-xl p-4 bg-slate-50/40 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="text-xs font-bold text-slate-900">{cat.label}</h3>
+                            <span className="text-[11px] font-mono text-slate-500">
+                              {catStat.count}/2 ảnh
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                            <div>
+                              <div className="text-xs font-semibold text-slate-700 mb-1.5">
+                                Ảnh Trước 5S
+                              </div>
+                              <div className="w-full aspect-[16/9] min-h-[168px] rounded-lg border border-slate-200 bg-slate-100/70 overflow-hidden flex items-center justify-center">
+                                {catPhotos.beforeImage ? (
+                                  <img
+                                    src={catPhotos.beforeImage}
+                                    alt={`Ảnh Trước 5S (${cat.shortLabel}) tại ${selectedArea.name}`}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-contain"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
+                                    Chưa tải ảnh Trước 5S
+                                  </div>
+                                )}
+                              </div>
+                              {catPhotos.beforeCaption && (
+                                <p className="mt-1.5 text-xs text-slate-600">
+                                  {catPhotos.beforeCaption}
+                                </p>
+                              )}
+                            </div>
+
+                            <div>
+                              <div className="text-xs font-semibold text-teal-800 mb-1.5">
+                                Ảnh Sau 5S
+                              </div>
+                              <div className="w-full aspect-[16/9] min-h-[168px] rounded-lg border border-slate-200 bg-slate-100/70 overflow-hidden flex items-center justify-center">
+                                {catPhotos.afterImage ? (
+                                  <img
+                                    src={catPhotos.afterImage}
+                                    alt={`Ảnh Sau 5S (${cat.shortLabel}) tại ${selectedArea.name}`}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-contain"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
+                                    Chưa tải ảnh Sau 5S
+                                  </div>
+                                )}
+                              </div>
+                              {catPhotos.afterCaption && (
+                                <p className="mt-1.5 text-xs text-slate-600">
+                                  {catPhotos.afterCaption}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Chưa có ảnh Trước / Sau 5S được tải lên cho khu vực này.
+                  </p>
+                )}
+
+                <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span>
+                      Ngày ghi nhận:{' '}
+                      <strong className="font-mono text-slate-900">
+                        {evidence.capturedAt || '—'}
+                      </strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Độ phủ ảnh:{' '}
+                      <strong className="font-mono text-slate-900">
+                        {evCounts.uploadedSlots}/{evCounts.totalSlots} ảnh
+                      </strong>
+                    </span>
+                    {canEvaluateEvidence && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          Xác nhận Trưởng Labo:{' '}
+                          <strong className="text-slate-900" data-testid="bhvs-evidence-confirmer">
+                            {evidence.confirmer || 'Chưa cập nhật'}
+                          </strong>
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  {canEvaluateEvidence && evidence.notes && (
+                    <span className="text-slate-700" data-testid="bhvs-evidence-notes">
+                      Ghi chú đánh giá: {evidence.notes}
+                    </span>
                   )}
                 </div>
-                {evidence.beforeCaption && (
-                  <p className="mt-2 text-xs text-slate-600">{evidence.beforeCaption}</p>
-                )}
               </div>
-
-              <div>
-                <div className="text-xs font-semibold text-slate-700 mb-2">Ảnh Sau 5S</div>
-                <div className="aspect-[16/9] rounded-lg border border-slate-200 bg-slate-100 overflow-hidden">
-                  {evidence.afterImage ? (
-                    <img
-                      src={evidence.afterImage}
-                      alt={`Ảnh Sau 5S tại ${selectedArea.name}`}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
-                      Chưa tải ảnh Sau 5S
-                    </div>
-                  )}
-                </div>
-                {evidence.afterCaption && (
-                  <p className="mt-2 text-xs text-slate-600">{evidence.afterCaption}</p>
-                )}
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span>
-                  Người xác nhận:{' '}
-                  <strong className="text-slate-900" data-testid="bhvs-evidence-confirmer">
-                    {evidence.confirmer || 'Chưa cập nhật'}
-                  </strong>
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  Ngày ghi nhận:{' '}
-                  <strong className="font-mono text-slate-900">{evidence.capturedAt || '—'}</strong>
-                </span>
-              </div>
-              {evidence.notes && <span className="text-slate-600">Ghi chú: {evidence.notes}</span>}
-            </div>
-          </div>
+            );
+          })()
         ) : (
           <div className="p-10 text-center">
             <p className="text-sm font-medium text-slate-700">
               Chưa có ảnh minh chứng Trước / Sau 5S cho khu vực này trong {formatMonthLabel(monthKey)}.
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Tải ảnh vào trang MINH CHỨNG 5S để tự động đồng bộ hiển thị tại đây kèm Người xác nhận.
+              Tải ảnh theo 3 thể loại (Tổng quan khu vực, Thiết bị/dụng cụ, Cơ sở hạ tầng) tại
+              trang MINH CHỨNG 5S để tự động đồng bộ hiển thị tại đây.
             </p>
             {canEditSelectedArea && (
               <button

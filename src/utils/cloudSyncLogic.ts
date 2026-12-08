@@ -2,11 +2,20 @@ import type {
   Area,
   AreaChecksMap,
   ChecklistItem,
+  EvidenceCategoryId,
+  EvidenceCategoryPhotoDoc,
   EvidenceEntry,
+  EvidenceReviewEntry,
   FiveSState,
   Frequency,
   PersonnelMeta,
 } from '../types/fiveS';
+import {
+  EVIDENCE_CATEGORY_IDS,
+  buildEvidenceEntry,
+  createEmptyCategoryPhotos,
+  normalizeEvidenceCategories,
+} from './evidenceLogic';
 import { createStorageKey, sortAreasByCode } from './fiveSLogic';
 
 export const APP_PACKAGE_NAME = '5S_OAD';
@@ -14,8 +23,11 @@ export const APP_PACKAGE_NAME = '5S_OAD';
 export const PUBLISHED_APP_URL =
   'https://ais-pre-jw7y2exyz3jxfjgqhqsiwg-825476165305.asia-northeast1.run.app';
 
+export const MAX_CLOUD_EVIDENCE_IMAGE_LENGTH = 180_000;
+
 const MONTH_KEY_PATTERN = /^[0-9]{4}-[0-9]{2}$/;
 const VALID_FREQUENCIES: readonly Frequency[] = ['daily', 'weekly', 'monthly'];
+const VALID_CATEGORY_IDS: readonly EvidenceCategoryId[] = EVIDENCE_CATEGORY_IDS;
 
 export interface CloudAreaPayload {
   code: string;
@@ -40,9 +52,28 @@ export interface CloudPersonnelPayload {
 export interface CloudEvidenceMetaPayload {
   beforeCaption: string;
   afterCaption: string;
+  equipmentBeforeCaption: string;
+  equipmentAfterCaption: string;
+  infraBeforeCaption: string;
+  infraAfterCaption: string;
   confirmer: string;
   capturedAt: string;
   notes: string;
+}
+
+export interface CloudEvidenceReviewPayload {
+  monthKey: string;
+  areaId: string;
+  confirmer: string;
+  notes: string;
+}
+
+export interface CloudEvidencePhotoPayload {
+  monthKey: string;
+  areaId: string;
+  categoryId: EvidenceCategoryId;
+  beforeImage: string;
+  afterImage: string;
 }
 
 export interface CloudMonthlyRecordPayload {
@@ -176,6 +207,33 @@ export function fromFirestoreRecordId(
   return { monthKey: match[1], areaId: match[2] };
 }
 
+export function toFirestoreEvidencePhotoId(
+  monthKey: string,
+  areaId: string,
+  categoryId: EvidenceCategoryId,
+): string | null {
+  const mk = monthKey.trim();
+  if (!MONTH_KEY_PATTERN.test(mk) || !VALID_CATEGORY_IDS.includes(categoryId)) return null;
+  const safeAreaId = sanitizeDocId(areaId, 'area').slice(0, 96);
+  const candidate = `${mk}__${safeAreaId}__${categoryId}`;
+  return candidate.length <= 128 ? candidate : null;
+}
+
+export function fromFirestoreEvidencePhotoId(
+  photoDocId: string,
+): { monthKey: string; areaId: string; categoryId: EvidenceCategoryId } | null {
+  const match =
+    /^([0-9]{4}-[0-9]{2})__([a-zA-Z0-9_-]+)__(overview|equipment|infrastructure)$/.exec(
+      photoDocId.trim(),
+    );
+  if (!match) return null;
+  return {
+    monthKey: match[1],
+    areaId: match[2],
+    categoryId: match[3] as EvidenceCategoryId,
+  };
+}
+
 function clampString(value: unknown, maxLen: number): string {
   return String(value ?? '').trim().slice(0, maxLen);
 }
@@ -210,13 +268,105 @@ export function sanitizePersonnelPayload(personnel?: Partial<PersonnelMeta>): Cl
 export function sanitizeEvidenceMetaPayload(
   evidence?: Partial<EvidenceEntry>,
 ): CloudEvidenceMetaPayload {
+  const cats = normalizeEvidenceCategories(evidence);
   return {
-    beforeCaption: clampString(evidence?.beforeCaption, 300),
-    afterCaption: clampString(evidence?.afterCaption, 300),
-    confirmer: clampString(evidence?.confirmer, 120),
+    beforeCaption: clampString(cats.overview.beforeCaption, 300),
+    afterCaption: clampString(cats.overview.afterCaption, 300),
+    equipmentBeforeCaption: clampString(cats.equipment.beforeCaption, 300),
+    equipmentAfterCaption: clampString(cats.equipment.afterCaption, 300),
+    infraBeforeCaption: clampString(cats.infrastructure.beforeCaption, 300),
+    infraAfterCaption: clampString(cats.infrastructure.afterCaption, 300),
+    // Strictly keep Trưởng Labo evaluation fields empty in shared monthly records/backups;
+    // real values live in Admin/Supervisor-only /fiveSEvidenceReviews collection.
+    confirmer: '',
     capturedAt: clampString(evidence?.capturedAt, 30),
-    notes: clampString(evidence?.notes, 500),
+    notes: '',
   };
+}
+
+export function sanitizeEvidenceReviewPayload(
+  monthKey: string,
+  areaId: string,
+  confirmer: unknown,
+  notes: unknown,
+): CloudEvidenceReviewPayload {
+  return {
+    monthKey: MONTH_KEY_PATTERN.test(monthKey.trim()) ? monthKey.trim() : '2026-12',
+    areaId: sanitizeDocId(areaId, 'area'),
+    confirmer: clampString(confirmer, 120),
+    notes: clampString(notes, 500),
+  };
+}
+
+export function extractEvidenceReviewPayloads(
+  state: FiveSState,
+): Record<string, CloudEvidenceReviewPayload> {
+  const result: Record<string, CloudEvidenceReviewPayload> = {};
+  for (const [storageKey, ev] of Object.entries(state.evidence ?? {})) {
+    const sepIdx = storageKey.indexOf('::');
+    const monthKey = ev.monthKey || (sepIdx >= 0 ? storageKey.slice(0, sepIdx) : '');
+    const areaId = ev.areaId || (sepIdx >= 0 ? storageKey.slice(sepIdx + 2) : '');
+    const recordId = toFirestoreRecordId(monthKey, areaId);
+    if (!recordId) continue;
+    const clean = sanitizeEvidenceReviewPayload(monthKey, areaId, ev.confirmer, ev.notes);
+    if (clean.confirmer || clean.notes) {
+      result[recordId] = clean;
+    }
+  }
+  return result;
+}
+
+export function sanitizeEvidenceImageValue(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  const cleaned = val.trim().replace(/[\r\n]/g, '');
+  if (!cleaned.startsWith('data:image/')) return '';
+  if (cleaned.length > MAX_CLOUD_EVIDENCE_IMAGE_LENGTH) return '';
+  return cleaned;
+}
+
+export function sanitizeEvidencePhotoPayload(
+  monthKey: string,
+  areaId: string,
+  categoryId: EvidenceCategoryId,
+  beforeImage: unknown,
+  afterImage: unknown,
+): CloudEvidencePhotoPayload {
+  return {
+    monthKey: MONTH_KEY_PATTERN.test(monthKey.trim()) ? monthKey.trim() : '2026-12',
+    areaId: sanitizeDocId(areaId, 'area'),
+    categoryId: VALID_CATEGORY_IDS.includes(categoryId) ? categoryId : 'overview',
+    beforeImage: sanitizeEvidenceImageValue(beforeImage),
+    afterImage: sanitizeEvidenceImageValue(afterImage),
+  };
+}
+
+export function extractEvidencePhotoPayloads(
+  state: FiveSState,
+): Record<string, CloudEvidencePhotoPayload> {
+  const result: Record<string, CloudEvidencePhotoPayload> = {};
+  for (const [storageKey, ev] of Object.entries(state.evidence ?? {})) {
+    const sepIdx = storageKey.indexOf('::');
+    const monthKey = (ev.monthKey || (sepIdx >= 0 ? storageKey.slice(0, sepIdx) : '')).trim();
+    const areaId = (ev.areaId || (sepIdx >= 0 ? storageKey.slice(sepIdx + 2) : '')).trim();
+    if (!MONTH_KEY_PATTERN.test(monthKey) || !areaId) continue;
+
+    const cats = normalizeEvidenceCategories(ev);
+    for (const catId of VALID_CATEGORY_IDS) {
+      const docId = toFirestoreEvidencePhotoId(monthKey, areaId, catId);
+      if (!docId) continue;
+      const clean = sanitizeEvidencePhotoPayload(
+        monthKey,
+        areaId,
+        catId,
+        cats[catId].beforeImage,
+        cats[catId].afterImage,
+      );
+      if (clean.beforeImage || clean.afterImage) {
+        result[docId] = clean;
+      }
+    }
+  }
+  return result;
 }
 
 export function sanitizeChecksMap(
@@ -318,6 +468,8 @@ export function stateToCloudDocuments(state: FiveSState): CloudWorkspaceDocument
 export function cloudDocumentsToState(
   docs: CloudWorkspaceDocuments,
   localExisting?: FiveSState,
+  evidenceReviews?: Record<string, EvidenceReviewEntry>,
+  evidencePhotos?: Record<string, EvidenceCategoryPhotoDoc>,
 ): FiveSState {
   const areas: Area[] = sortAreasByCode(
     Object.entries(docs.areas).map(([id, payload]) => ({
@@ -341,6 +493,21 @@ export function cloudDocumentsToState(
   const archiveMeta: Record<string, { updatedAt: string }> = {};
   const personnel: Record<string, PersonnelMeta> = {};
   const evidence: Record<string, EvidenceEntry> = {};
+
+  const resolveCategoryImage = (
+    monthKey: string,
+    areaId: string,
+    catId: EvidenceCategoryId,
+    slot: 'beforeImage' | 'afterImage',
+    localVal: string,
+  ): string => {
+    const photoDocId = toFirestoreEvidencePhotoId(monthKey, areaId, catId);
+    const cloudDoc = photoDocId ? evidencePhotos?.[photoDocId] : undefined;
+    if (cloudDoc) {
+      return sanitizeEvidenceImageValue(cloudDoc[slot]);
+    }
+    return localVal;
+  };
 
   for (const [recordId, rec] of Object.entries(docs.records)) {
     const parsed = fromFirestoreRecordId(recordId);
@@ -367,26 +534,154 @@ export function cloudDocumentsToState(
     }
 
     const localEv = localExisting?.evidence?.[storageKey];
+    const localCats = normalizeEvidenceCategories(localEv);
     const meta = rec.evidenceMeta;
+    const review = evidenceReviews?.[recordId];
+    const hasCloudPhotosForSlice = VALID_CATEGORY_IDS.some((catId) => {
+      const photoDocId = toFirestoreEvidencePhotoId(monthKey, areaId, catId);
+      const doc = photoDocId ? evidencePhotos?.[photoDocId] : undefined;
+      return Boolean(doc && (doc.beforeImage || doc.afterImage));
+    });
     const hasMeta =
       meta &&
       Boolean(
-        meta.beforeCaption || meta.afterCaption || meta.confirmer || meta.capturedAt || meta.notes,
+        meta.beforeCaption ||
+          meta.afterCaption ||
+          meta.equipmentBeforeCaption ||
+          meta.equipmentAfterCaption ||
+          meta.infraBeforeCaption ||
+          meta.infraAfterCaption ||
+          meta.capturedAt,
       );
 
-    if (hasMeta || localEv) {
-      evidence[storageKey] = {
+    if (hasMeta || localEv || review || hasCloudPhotosForSlice) {
+      evidence[storageKey] = buildEvidenceEntry({
         id: storageKey,
         monthKey,
         areaId,
-        beforeImage: localEv?.beforeImage ?? '',
-        afterImage: localEv?.afterImage ?? '',
-        beforeCaption: meta?.beforeCaption || localEv?.beforeCaption || '',
-        afterCaption: meta?.afterCaption || localEv?.afterCaption || '',
-        confirmer: meta?.confirmer || localEv?.confirmer || '',
+        categories: {
+          overview: {
+            beforeImage: resolveCategoryImage(
+              monthKey,
+              areaId,
+              'overview',
+              'beforeImage',
+              localCats.overview.beforeImage,
+            ),
+            afterImage: resolveCategoryImage(
+              monthKey,
+              areaId,
+              'overview',
+              'afterImage',
+              localCats.overview.afterImage,
+            ),
+            beforeCaption: meta?.beforeCaption || localCats.overview.beforeCaption,
+            afterCaption: meta?.afterCaption || localCats.overview.afterCaption,
+          },
+          equipment: {
+            beforeImage: resolveCategoryImage(
+              monthKey,
+              areaId,
+              'equipment',
+              'beforeImage',
+              localCats.equipment.beforeImage,
+            ),
+            afterImage: resolveCategoryImage(
+              monthKey,
+              areaId,
+              'equipment',
+              'afterImage',
+              localCats.equipment.afterImage,
+            ),
+            beforeCaption: meta?.equipmentBeforeCaption || localCats.equipment.beforeCaption,
+            afterCaption: meta?.equipmentAfterCaption || localCats.equipment.afterCaption,
+          },
+          infrastructure: {
+            beforeImage: resolveCategoryImage(
+              monthKey,
+              areaId,
+              'infrastructure',
+              'beforeImage',
+              localCats.infrastructure.beforeImage,
+            ),
+            afterImage: resolveCategoryImage(
+              monthKey,
+              areaId,
+              'infrastructure',
+              'afterImage',
+              localCats.infrastructure.afterImage,
+            ),
+            beforeCaption: meta?.infraBeforeCaption || localCats.infrastructure.beforeCaption,
+            afterCaption: meta?.infraAfterCaption || localCats.infrastructure.afterCaption,
+          },
+        },
+        confirmer: review ? review.confirmer : localEv?.confirmer ?? '',
         capturedAt: meta?.capturedAt || localEv?.capturedAt || '',
-        notes: meta?.notes || localEv?.notes || '',
+        notes: review ? review.notes : localEv?.notes ?? '',
+      });
+    }
+  }
+
+  // Merge any cloud evidence photo entries whose monthly record doesn't exist yet
+  if (evidencePhotos) {
+    for (const [docId, photoDoc] of Object.entries(evidencePhotos)) {
+      const parsed = fromFirestoreEvidencePhotoId(docId);
+      const monthKey = photoDoc.monthKey || parsed?.monthKey || '';
+      const areaId = photoDoc.areaId || parsed?.areaId || '';
+      const categoryId = VALID_CATEGORY_IDS.includes(photoDoc.categoryId)
+        ? photoDoc.categoryId
+        : parsed?.categoryId;
+      if (!MONTH_KEY_PATTERN.test(monthKey) || !areaId || !categoryId) continue;
+
+      const cleanBefore = sanitizeEvidenceImageValue(photoDoc.beforeImage);
+      const cleanAfter = sanitizeEvidenceImageValue(photoDoc.afterImage);
+      if (!cleanBefore && !cleanAfter) continue;
+
+      const storageKey = createStorageKey(monthKey, areaId);
+      const baseEntry = evidence[storageKey] ?? localExisting?.evidence?.[storageKey];
+      const baseCats = normalizeEvidenceCategories(baseEntry);
+      baseCats[categoryId] = {
+        ...baseCats[categoryId],
+        beforeImage: cleanBefore,
+        afterImage: cleanAfter,
       };
+      const reviewId = toFirestoreRecordId(monthKey, areaId);
+      const review = reviewId ? evidenceReviews?.[reviewId] : undefined;
+      evidence[storageKey] = buildEvidenceEntry({
+        id: storageKey,
+        monthKey,
+        areaId,
+        categories: baseCats,
+        confirmer: review ? review.confirmer : baseEntry?.confirmer ?? '',
+        capturedAt: baseEntry?.capturedAt ?? '',
+        notes: review ? review.notes : baseEntry?.notes ?? '',
+      });
+    }
+  }
+
+  // Merge any Admin/Supervisor review entries whose monthly record doesn't exist yet
+  if (evidenceReviews) {
+    for (const [reviewId, review] of Object.entries(evidenceReviews)) {
+      const storageKey = createStorageKey(review.monthKey, review.areaId);
+      if (evidence[storageKey]) continue;
+      if (!review.confirmer && !review.notes) continue;
+      const localEv = localExisting?.evidence?.[storageKey];
+      evidence[storageKey] = buildEvidenceEntry({
+        id: storageKey,
+        monthKey: review.monthKey,
+        areaId: review.areaId,
+        categories: localEv
+          ? normalizeEvidenceCategories(localEv)
+          : {
+              overview: createEmptyCategoryPhotos(),
+              equipment: createEmptyCategoryPhotos(),
+              infrastructure: createEmptyCategoryPhotos(),
+            },
+        confirmer: review.confirmer,
+        capturedAt: localEv?.capturedAt ?? '',
+        notes: review.notes,
+      });
+      void reviewId;
     }
   }
 
@@ -397,6 +692,61 @@ export function cloudDocumentsToState(
     archiveMeta,
     personnel,
     evidence,
+  };
+}
+
+/**
+ * Merges real-time cloud photo updates into current workspace state without losing
+ * local captions, captured dates, or evaluation notes.
+ */
+export function mergeEvidencePhotosIntoState(
+  state: FiveSState,
+  evidencePhotos: Record<string, EvidenceCategoryPhotoDoc>,
+): FiveSState {
+  let changed = false;
+  const nextEvidence: Record<string, EvidenceEntry> = { ...(state.evidence ?? {}) };
+
+  for (const [docId, photoDoc] of Object.entries(evidencePhotos)) {
+    const parsed = fromFirestoreEvidencePhotoId(docId);
+    const monthKey = photoDoc.monthKey || parsed?.monthKey || '';
+    const areaId = photoDoc.areaId || parsed?.areaId || '';
+    const categoryId = VALID_CATEGORY_IDS.includes(photoDoc.categoryId)
+      ? photoDoc.categoryId
+      : parsed?.categoryId;
+    if (!MONTH_KEY_PATTERN.test(monthKey) || !areaId || !categoryId) continue;
+
+    const cleanBefore = sanitizeEvidenceImageValue(photoDoc.beforeImage);
+    const cleanAfter = sanitizeEvidenceImageValue(photoDoc.afterImage);
+    const storageKey = createStorageKey(monthKey, areaId);
+    const prevEntry = nextEvidence[storageKey];
+    if (!prevEntry && !cleanBefore && !cleanAfter) continue;
+
+    const cats = normalizeEvidenceCategories(prevEntry);
+    if (cats[categoryId].beforeImage === cleanBefore && cats[categoryId].afterImage === cleanAfter) {
+      continue;
+    }
+
+    cats[categoryId] = {
+      ...cats[categoryId],
+      beforeImage: cleanBefore,
+      afterImage: cleanAfter,
+    };
+    nextEvidence[storageKey] = buildEvidenceEntry({
+      id: storageKey,
+      monthKey,
+      areaId,
+      categories: cats,
+      confirmer: prevEntry?.confirmer ?? '',
+      capturedAt: prevEntry?.capturedAt ?? '',
+      notes: prevEntry?.notes ?? '',
+    });
+    changed = true;
+  }
+
+  if (!changed) return state;
+  return {
+    ...state,
+    evidence: nextEvidence,
   };
 }
 

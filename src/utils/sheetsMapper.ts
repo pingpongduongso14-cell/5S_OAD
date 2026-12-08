@@ -5,6 +5,7 @@ import type {
   FiveSState,
   Frequency,
 } from '../types/fiveS';
+import { EVIDENCE_CATEGORIES, normalizeEvidenceCategories } from './evidenceLogic';
 import {
   FREQUENCY_LABELS,
   STATUS_LABELS,
@@ -285,17 +286,23 @@ export function parseArchiveSheetRows(rows: string[][]): {
  * Note: Full base64 images can exceed Google Sheets 50,000 char cell limits,
  * so captions, confirmer, date, and notes are synced cleanly while photos stay in app storage.
  */
-export function buildEvidenceSheetRows(state: FiveSState): string[][] {
+export function buildEvidenceSheetRows(
+  state: FiveSState,
+  includeEvaluation = true,
+): string[][] {
   const header = [
     'Khóa',
     'Tháng/Năm',
     'Mã khu vực',
     'Tên khu vực',
-    'Người xác nhận',
     'Ngày ghi nhận',
-    'Mô tả Trước 5S',
-    'Mô tả Sau 5S',
-    'Ghi chú',
+    '1. Tổng quan KV (Trước 5S)',
+    '1. Tổng quan KV (Sau 5S)',
+    '2. Thiết bị/Dụng cụ (Trước 5S)',
+    '2. Thiết bị/Dụng cụ (Sau 5S)',
+    '3. Cơ sở hạ tầng (Trước 5S)',
+    '3. Cơ sở hạ tầng (Sau 5S)',
+    ...(includeEvaluation ? ['Trưởng Labo xác nhận', 'Ghi chú đánh giá'] : []),
   ];
 
   const areaById = new Map(state.areas.map((a) => [a.id, a]));
@@ -303,16 +310,20 @@ export function buildEvidenceSheetRows(state: FiveSState): string[][] {
 
   for (const [key, ev] of Object.entries(state.evidence)) {
     const area = areaById.get(ev.areaId);
+    const cats = normalizeEvidenceCategories(ev);
     rows.push([
       key,
       ev.monthKey,
       area?.code ?? '',
       area?.name ?? '',
-      ev.confirmer,
       ev.capturedAt,
-      ev.beforeCaption,
-      ev.afterCaption,
-      ev.notes,
+      cats.overview.beforeCaption,
+      cats.overview.afterCaption,
+      cats.equipment.beforeCaption,
+      cats.equipment.afterCaption,
+      cats.infrastructure.beforeCaption,
+      cats.infrastructure.afterCaption,
+      ...(includeEvaluation ? [ev.confirmer, ev.notes] : []),
     ]);
   }
 
@@ -327,6 +338,7 @@ export function buildBhvsReportRows(
   state: FiveSState,
   monthKey: string,
   areaId: string,
+  includeEvaluation = true,
 ): string[][] {
   const { year, month } = parseMonthKey(monthKey);
   const daysInMonth = getDaysInMonth(year, month);
@@ -408,14 +420,27 @@ export function buildBhvsReportRows(
   rows.push([]);
   rows.push([
     'MINH CHỨNG 5S (B48:AF54)',
-    'Người xác nhận:',
-    evidence?.confirmer ?? 'Chưa cập nhật',
     'Ngày ghi nhận:',
     evidence?.capturedAt ?? '-',
+    ...(includeEvaluation
+      ? ['Xác nhận Trưởng Labo:', evidence?.confirmer || 'Chưa cập nhật']
+      : []),
   ]);
   if (evidence) {
-    rows.push(['Mô tả Trước 5S:', evidence.beforeCaption, '', 'Mô tả Sau 5S:', evidence.afterCaption]);
-    rows.push(['Ghi chú:', evidence.notes]);
+    const cats = normalizeEvidenceCategories(evidence);
+    for (const cat of EVIDENCE_CATEGORIES) {
+      const catPhotos = cats[cat.id];
+      rows.push([
+        cat.label,
+        'Trước 5S:',
+        catPhotos.beforeCaption,
+        'Sau 5S:',
+        catPhotos.afterCaption,
+      ]);
+    }
+    if (includeEvaluation && evidence.notes) {
+      rows.push(['Ghi chú đánh giá:', evidence.notes]);
+    }
   }
 
   return rows;

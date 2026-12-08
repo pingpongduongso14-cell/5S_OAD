@@ -68,19 +68,19 @@ export const ROLE_META: Record<
     label: 'Giám sát',
     shortLabel: 'Giám sát',
     description:
-      'Giám sát, kiểm tra và xác nhận phiếu theo dõi 5S (BHVS 002/1), cập nhật thông tin nhân sự kiểm tra/phê duyệt và ảnh minh chứng trên toàn bộ khu vực (không chỉnh sửa danh mục DATA hay phân quyền).',
+      'Giám sát, kiểm tra và xác nhận phiếu theo dõi 5S (BHVS 002/1), đánh giá & xác nhận Trưởng Labo cho ảnh minh chứng, cập nhật thông tin nhân sự kiểm tra/phê duyệt trên toàn bộ khu vực (không chỉnh sửa danh mục DATA hay phân quyền).',
   },
   auditor: {
     label: 'Nhân sự thực hiện 5S',
     shortLabel: 'Thực hiện 5S',
     description:
-      'Được chấm điểm BHVS 002/1 và tải ảnh minh chứng trong phạm vi khu vực được phân công, gửi phản ánh 5S mới; chỉ xem các mục còn lại.',
+      'Được chấm điểm BHVS 002/1 và tải ảnh minh chứng (3 thể loại Trước/Sau 5S) trong phạm vi khu vực được phân công, gửi phản ánh 5S mới; không thấy đánh giá Trưởng Labo và chỉ xem các mục còn lại.',
   },
   viewer: {
     label: 'Chỉ xem báo cáo',
     shortLabel: 'Chỉ xem',
     description:
-      'Xem bảng điều khiển, phiếu 5S, ảnh minh chứng, lịch sử lưu trữ và gửi phản ánh 5S mới (không xem nội dung phản ánh của hệ thống).',
+      'Xem bảng điều khiển, phiếu 5S, ảnh minh chứng, lịch sử lưu trữ và gửi phản ánh 5S mới (không xem nội dung phản ánh và đánh giá Trưởng Labo).',
   },
 };
 
@@ -259,6 +259,16 @@ export function canUploadAreaEvidence(
   areaId: string | null | undefined,
 ): boolean {
   return canOperateAreaFiveS(roleOrRoles, assignedAreaIds, areaId);
+}
+
+/**
+ * Only Administrators (Quản trị viên) and Supervisors (Giám sát) can view,
+ * enter, and edit Trưởng Labo confirmation (confirmer) and evaluation notes
+ * on 5S Evidence. Auditors and Viewers must never see this content.
+ */
+export function canEvaluateEvidence(roleOrRoles: RoleInput): boolean {
+  const list = toRoleList(roleOrRoles);
+  return list.includes('admin') || list.includes('supervisor');
 }
 
 /**

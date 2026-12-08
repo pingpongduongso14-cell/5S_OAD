@@ -6,6 +6,7 @@ import {
   MAX_ASSIGNED_AREAS,
   ROLE_META,
   canEditFiveS,
+  canEvaluateEvidence,
   canManageAccess,
   canManageCatalog,
   canOperateAreaFiveS,
@@ -172,7 +173,11 @@ test('viewer and revoked users are denied all write operations', () => {
   assert.equal(canManageAccess(activeViewer.roles), false);
   assert.equal(canManageCatalog(activeViewer.roles), false);
   assert.equal(canVerifyPersonnel(activeViewer.roles), false);
+  assert.equal(canEvaluateEvidence(activeViewer.roles), false);
   assert.equal(canOperateAreaFiveS(activeViewer.roles, ['area-line-a'], 'area-line-a'), false);
+  assert.equal(canEvaluateEvidence(['admin']), true);
+  assert.equal(canEvaluateEvidence(['supervisor']), true);
+  assert.equal(canEvaluateEvidence(['auditor', 'viewer']), false);
 
   const revokedUser = resolveEffectiveAccess('revoked@company.vn', true, {
     role: 'admin',

@@ -128,6 +128,12 @@ service cloud.firestore {
         && (imgs.size() < 3 || (imgs[2] is string && imgs[2].size() >= 1 && imgs[2].size() <= 200000));
     }
 
+    function isValidEvidenceImageValue(val) {
+      return val is string
+        && val.size() <= 180000
+        && (val == '' || val.matches('^data:image/.*'));
+    }
+
     // -------------------------------------------------------------------------
     // Entity Validation Blueprints (Anti-Update-Gap)
     // -------------------------------------------------------------------------
@@ -272,17 +278,59 @@ service cloud.firestore {
     function isValidEvidenceMetaMap(ev) {
       return ev is map
         && ev.keys().hasAll(['beforeCaption', 'afterCaption', 'confirmer', 'capturedAt', 'notes'])
-        && ev.keys().hasOnly(['beforeCaption', 'afterCaption', 'confirmer', 'capturedAt', 'notes'])
+        && ev.keys().hasOnly([
+          'beforeCaption',
+          'afterCaption',
+          'equipmentBeforeCaption',
+          'equipmentAfterCaption',
+          'infraBeforeCaption',
+          'infraAfterCaption',
+          'confirmer',
+          'capturedAt',
+          'notes'
+        ])
         && ev.beforeCaption is string
         && ev.beforeCaption.size() <= 300
         && ev.afterCaption is string
         && ev.afterCaption.size() <= 300
-        && ev.confirmer is string
-        && ev.confirmer.size() <= 120
+        && (!('equipmentBeforeCaption' in ev) || (ev.equipmentBeforeCaption is string && ev.equipmentBeforeCaption.size() <= 300))
+        && (!('equipmentAfterCaption' in ev) || (ev.equipmentAfterCaption is string && ev.equipmentAfterCaption.size() <= 300))
+        && (!('infraBeforeCaption' in ev) || (ev.infraBeforeCaption is string && ev.infraBeforeCaption.size() <= 300))
+        && (!('infraAfterCaption' in ev) || (ev.infraAfterCaption is string && ev.infraAfterCaption.size() <= 300))
+        && ev.confirmer == ''
         && ev.capturedAt is string
         && ev.capturedAt.size() <= 30
-        && ev.notes is string
-        && ev.notes.size() <= 500;
+        && ev.notes == '';
+    }
+
+    function isValidFiveSEvidenceReview(data) {
+      return data is map
+        && data.keys().hasAll(['monthKey', 'areaId', 'confirmer', 'notes', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['monthKey', 'areaId', 'confirmer', 'notes', 'updatedBy', 'updatedAt'])
+        && isValidMonthKey(data.monthKey)
+        && isValidId(data.areaId)
+        && data.confirmer is string
+        && data.confirmer.size() <= 120
+        && data.notes is string
+        && data.notes.size() <= 500
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFiveSEvidencePhoto(data) {
+      return data is map
+        && data.keys().hasAll(['monthKey', 'areaId', 'categoryId', 'beforeImage', 'afterImage', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['monthKey', 'areaId', 'categoryId', 'beforeImage', 'afterImage', 'updatedBy', 'updatedAt'])
+        && isValidMonthKey(data.monthKey)
+        && isValidId(data.areaId)
+        && data.categoryId is string
+        && data.categoryId in ['overview', 'equipment', 'infrastructure']
+        && isValidEvidenceImageValue(data.beforeImage)
+        && isValidEvidenceImageValue(data.afterImage)
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
     }
 
     function isValidFiveSMonthlyRecord(data) {
@@ -705,6 +753,93 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser()
         && isValidId(recordId)
+        && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /fiveSEvidenceReviews/{reviewId}
+    // Trưởng Labo confirmation & evaluation notes for 5S evidence (YYYY-MM__areaId).
+    // Strictly readable and writable ONLY by active Administrators and Supervisors.
+    // Auditors and Viewers are completely denied read & write access.
+    // -------------------------------------------------------------------------
+    match /fiveSEvidenceReviews/{reviewId} {
+      allow get: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isAdminOrSupervisor();
+
+      allow list: if isVerifiedUser()
+        && isAdminOrSupervisor();
+
+      allow create: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidFiveSEvidenceReview(incoming())
+        && reviewId == incoming().monthKey + '__' + incoming().areaId
+        && incoming().updatedAt == request.time
+        && isAdminOrSupervisor();
+
+      allow update: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidFiveSEvidenceReview(incoming())
+        && incoming().monthKey == existing().monthKey
+        && incoming().areaId == existing().areaId
+        && reviewId == incoming().monthKey + '__' + incoming().areaId
+        && incoming().updatedAt == request.time
+        && isAdminOrSupervisor()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'confirmer',
+          'notes',
+          'updatedBy',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /fiveSEvidencePhotos/{photoDocId}
+    // Cloud-synced Before/After 5S photo pairs keyed by YYYY-MM__areaId__categoryId.
+    // Readable by active authorized users; writable by active Admins, Supervisors,
+    // or scoped Auditors assigned to the area; deletable strictly by Admins.
+    // -------------------------------------------------------------------------
+    match /fiveSEvidencePhotos/{photoDocId} {
+      allow get: if isVerifiedUser()
+        && isValidId(photoDocId)
+        && isActiveAuthorizedUser();
+
+      allow list: if isVerifiedUser()
+        && isActiveAuthorizedUser();
+
+      allow create: if isVerifiedUser()
+        && isValidId(photoDocId)
+        && isValidFiveSEvidencePhoto(incoming())
+        && photoDocId == incoming().monthKey + '__' + incoming().areaId + '__' + incoming().categoryId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || isSupervisor()
+          || isActiveAuditorForArea(incoming().areaId)
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(photoDocId)
+        && isValidFiveSEvidencePhoto(incoming())
+        && incoming().monthKey == existing().monthKey
+        && incoming().areaId == existing().areaId
+        && incoming().categoryId == existing().categoryId
+        && photoDocId == incoming().monthKey + '__' + incoming().areaId + '__' + incoming().categoryId
+        && incoming().updatedAt == request.time
+        && (isAdminOrSupervisor() || isActiveAuditorForArea(existing().areaId))
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'beforeImage',
+          'afterImage',
+          'updatedBy',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(photoDocId)
         && isAdmin();
     }
 

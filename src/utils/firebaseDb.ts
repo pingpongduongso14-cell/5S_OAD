@@ -20,16 +20,30 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import type { Area, ChecklistItem, FiveSState } from '../types/fiveS';
+import type {
+  Area,
+  ChecklistItem,
+  EvidenceCategoryId,
+  EvidenceCategoryPhotoDoc,
+  EvidenceEntry,
+  EvidenceReviewEntry,
+  FiveSState,
+} from '../types/fiveS';
 import {
   buildCloudBackupPayload,
+  extractEvidencePhotoPayloads,
+  extractEvidenceReviewPayloads,
   sanitizeAreaPayload,
   sanitizeChecksMap,
   sanitizeDocId,
+  sanitizeEvidenceImageValue,
   sanitizeEvidenceMetaPayload,
+  sanitizeEvidencePhotoPayload,
+  sanitizeEvidenceReviewPayload,
   sanitizeItemPayload,
   sanitizePersonnelPayload,
   stateToCloudDocuments,
+  toFirestoreEvidencePhotoId,
   toFirestoreRecordId,
   type CloudAreaPayload,
   type CloudBackupSnapshot,
@@ -37,6 +51,7 @@ import {
   type CloudMonthlyRecordPayload,
   type CloudWorkspaceDocuments,
 } from './cloudSyncLogic';
+import { EVIDENCE_CATEGORY_IDS, normalizeEvidenceCategories } from './evidenceLogic';
 import { createStorageKey } from './fiveSLogic';
 import { app, auth } from './googleAuth';
 import {
@@ -639,6 +654,35 @@ export async function pushFullWorkspaceToCloud(state: FiveSState, uid: string): 
         });
       });
     }
+    const reviewPayloads = extractEvidenceReviewPayloads(state);
+    for (const [reviewId, review] of Object.entries(reviewPayloads)) {
+      const ref = doc(db, 'fiveSEvidenceReviews', reviewId);
+      detailOps.push((batch) => {
+        batch.set(ref, {
+          monthKey: review.monthKey,
+          areaId: review.areaId,
+          confirmer: review.confirmer,
+          notes: review.notes,
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }
+    const photoPayloads = extractEvidencePhotoPayloads(state);
+    for (const [photoDocId, photo] of Object.entries(photoPayloads)) {
+      const ref = doc(db, 'fiveSEvidencePhotos', photoDocId);
+      detailOps.push((batch) => {
+        batch.set(ref, {
+          monthKey: photo.monthKey,
+          areaId: photo.areaId,
+          categoryId: photo.categoryId,
+          beforeImage: photo.beforeImage,
+          afterImage: photo.afterImage,
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }
     await commitBatchedOps(detailOps);
 
     // 3. Prune deleted items & areas that are no longer in current state
@@ -769,6 +813,184 @@ export async function upsertCloudMonthlyRecord(
         updatedAt: serverTimestamp(),
       });
     }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchEvidenceReviewsOnce(): Promise<Record<string, EvidenceReviewEntry>> {
+  const path = 'fiveSEvidenceReviews';
+  try {
+    const snap = await getDocs(query(collection(db, 'fiveSEvidenceReviews'), limit(300)));
+    const result: Record<string, EvidenceReviewEntry> = {};
+    for (const d of snap.docs) {
+      const data = d.data();
+      const monthKey = String(data.monthKey ?? '');
+      const areaId = String(data.areaId ?? '');
+      if (!monthKey || !areaId) continue;
+      result[d.id] = {
+        id: d.id,
+        monthKey,
+        areaId,
+        confirmer: String(data.confirmer ?? ''),
+        notes: String(data.notes ?? ''),
+        updatedBy: String(data.updatedBy ?? ''),
+        updatedAt: formatTimestamp(data.updatedAt),
+      };
+    }
+    return result;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function upsertCloudEvidenceReview(params: {
+  monthKey: string;
+  areaId: string;
+  confirmer: string;
+  notes: string;
+  uid: string;
+}): Promise<void> {
+  const safeAreaId = sanitizeDocId(params.areaId, 'area');
+  const reviewId = toFirestoreRecordId(params.monthKey, safeAreaId);
+  if (!reviewId) return;
+  const path = `fiveSEvidenceReviews/${reviewId}`;
+  const clean = sanitizeEvidenceReviewPayload(
+    params.monthKey,
+    safeAreaId,
+    params.confirmer,
+    params.notes,
+  );
+  try {
+    await setDoc(doc(db, 'fiveSEvidenceReviews', reviewId), {
+      monthKey: clean.monthKey,
+      areaId: clean.areaId,
+      confirmer: clean.confirmer,
+      notes: clean.notes,
+      updatedBy: params.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+function mapEvidencePhotoDoc(id: string, data: DocumentData): EvidenceCategoryPhotoDoc | null {
+  const monthKey = String(data.monthKey ?? '');
+  const areaId = String(data.areaId ?? '');
+  const rawCat = String(data.categoryId ?? '') as EvidenceCategoryId;
+  if (!monthKey || !areaId || !EVIDENCE_CATEGORY_IDS.includes(rawCat)) return null;
+  return {
+    id,
+    monthKey,
+    areaId,
+    categoryId: rawCat,
+    beforeImage: sanitizeEvidenceImageValue(data.beforeImage),
+    afterImage: sanitizeEvidenceImageValue(data.afterImage),
+    updatedBy: String(data.updatedBy ?? ''),
+    updatedAt: formatTimestamp(data.updatedAt),
+  };
+}
+
+export async function fetchEvidencePhotosOnce(): Promise<
+  Record<string, EvidenceCategoryPhotoDoc>
+> {
+  const path = 'fiveSEvidencePhotos';
+  try {
+    const snap = await getDocs(query(collection(db, 'fiveSEvidencePhotos'), limit(500)));
+    const result: Record<string, EvidenceCategoryPhotoDoc> = {};
+    for (const d of snap.docs) {
+      const mapped = mapEvidencePhotoDoc(d.id, d.data());
+      if (mapped) {
+        result[d.id] = mapped;
+      }
+    }
+    return result;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export function subscribeEvidencePhotos(
+  onData: (photos: Record<string, EvidenceCategoryPhotoDoc>) => void,
+  onError: (err: Error) => void,
+): () => void {
+  const path = 'fiveSEvidencePhotos';
+  const q = query(collection(db, 'fiveSEvidencePhotos'), limit(500));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const result: Record<string, EvidenceCategoryPhotoDoc> = {};
+      for (const d of snapshot.docs) {
+        const mapped = mapEvidencePhotoDoc(d.id, d.data());
+        if (mapped) {
+          result[d.id] = mapped;
+        }
+      }
+      onData(result);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    },
+  );
+}
+
+export async function upsertCloudEvidencePhotos(
+  entry: EvidenceEntry,
+  prevEntry: EvidenceEntry | undefined,
+  uid: string,
+): Promise<void> {
+  const safeAreaId = sanitizeDocId(entry.areaId, 'area');
+  const nextCats = normalizeEvidenceCategories(entry);
+  const prevCats = normalizeEvidenceCategories(prevEntry);
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+  for (const catId of EVIDENCE_CATEGORY_IDS) {
+    const docId = toFirestoreEvidencePhotoId(entry.monthKey, safeAreaId, catId);
+    if (!docId) continue;
+    const clean = sanitizeEvidencePhotoPayload(
+      entry.monthKey,
+      safeAreaId,
+      catId,
+      nextCats[catId].beforeImage,
+      nextCats[catId].afterImage,
+    );
+    const prevClean = sanitizeEvidencePhotoPayload(
+      entry.monthKey,
+      safeAreaId,
+      catId,
+      prevCats[catId].beforeImage,
+      prevCats[catId].afterImage,
+    );
+    const hasCurrentImages = Boolean(clean.beforeImage || clean.afterImage);
+    const changedSincePrev =
+      clean.beforeImage !== prevClean.beforeImage || clean.afterImage !== prevClean.afterImage;
+
+    // Only write categories that contain photos or were cleared compared to previous state
+    if (!hasCurrentImages && !changedSincePrev) continue;
+
+    const ref = doc(db, 'fiveSEvidencePhotos', docId);
+    ops.push((batch) => {
+      batch.set(ref, {
+        monthKey: clean.monthKey,
+        areaId: clean.areaId,
+        categoryId: clean.categoryId,
+        beforeImage: clean.beforeImage,
+        afterImage: clean.afterImage,
+        updatedBy: uid,
+        updatedAt: serverTimestamp(),
+      });
+    });
+  }
+
+  if (ops.length === 0) return;
+  const path = `fiveSEvidencePhotos/${entry.monthKey}__${safeAreaId}`;
+  try {
+    await commitBatchedOps(ops);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

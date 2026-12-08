@@ -13,6 +13,15 @@ export type TabId =
   | 'access'
   | 'guide';
 
+export type EvidenceCategoryId = 'overview' | 'equipment' | 'infrastructure';
+
+export interface EvidenceCategoryPhotos {
+  beforeImage: string;
+  afterImage: string;
+  beforeCaption: string;
+  afterCaption: string;
+}
+
 export interface Area {
   id: string;
   code: string;
@@ -53,13 +62,38 @@ export interface EvidenceEntry {
   id: string; // `${monthKey}::${areaId}`
   monthKey: string;
   areaId: string;
+  /** Legacy mirror of categories.overview fields for backward compatibility */
   beforeImage: string; // Data URL or SVG data URI
   afterImage: string;
   beforeCaption: string;
   afterCaption: string;
-  confirmer: string; // Người xác nhận (BHVS 002/1!B48:AF54)
+  /** 3 standardized 5S before/after photo categories per area */
+  categories?: Partial<Record<EvidenceCategoryId, EvidenceCategoryPhotos>>;
+  /** Restricted evaluation fields (visible & editable ONLY by Admin and Supervisor) */
+  confirmer: string; // Xác nhận của Trưởng Labo (BHVS 002/1!B48:AF54)
   capturedAt: string; // YYYY-MM-DD
+  notes: string; // Ghi chú đánh giá
+}
+
+export interface EvidenceReviewEntry {
+  id: string; // `${monthKey}__${areaId}`
+  monthKey: string;
+  areaId: string;
+  confirmer: string;
   notes: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface EvidenceCategoryPhotoDoc {
+  id: string; // `${monthKey}__${areaId}__${categoryId}`
+  monthKey: string;
+  areaId: string;
+  categoryId: EvidenceCategoryId;
+  beforeImage: string;
+  afterImage: string;
+  updatedBy?: string;
+  updatedAt?: string;
 }
 
 export interface FiveSState {

@@ -5,6 +5,7 @@ import type {
   FiveSState,
   Frequency,
 } from '../types/fiveS';
+import { hasAnyEvidencePhoto } from './evidenceLogic';
 import {
   computeItemCompliance,
   createStorageKey,
@@ -222,7 +223,7 @@ export function computeDashboardVisualStats(
     const b = areaBuckets.get(area.id) ?? { itemCount: 0, completed: 0, totalApplicable: 0 };
     const rate = roundRate(b.completed, b.totalApplicable);
     const ev = state.evidence[createStorageKey(monthKey, area.id)];
-    const hasEvidence = Boolean(ev && (ev.beforeImage || ev.afterImage));
+    const hasEvidence = hasAnyEvidencePhoto(ev);
     if (hasEvidence) evidenceAreasCount += 1;
 
     return {

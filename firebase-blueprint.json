@@ -267,7 +267,7 @@
         },
         "evidenceMeta": {
           "type": "object",
-          "description": "Compact evidence metadata map (captions, confirmer, capturedAt, notes) without raw image blobs."
+          "description": "Compact 3-category evidence metadata map (overview, equipment, and infrastructure captions plus capturedAt; confirmer and notes kept empty here and isolated in /fiveSEvidenceReviews) without raw image blobs."
         },
         "updatedBy": {
           "type": "string",
@@ -283,6 +283,103 @@
         }
       },
       "required": ["monthKey", "areaId", "checks", "personnel", "evidenceMeta", "updatedBy", "updatedAt"]
+    },
+    "FiveSEvidenceReview": {
+      "title": "FiveSEvidenceReview",
+      "description": "Trưởng Labo confirmation and evaluation notes for one (monthKey, areaId) 5S evidence record. Strictly readable and writable ONLY by active Administrators and Supervisors.",
+      "type": "object",
+      "properties": {
+        "monthKey": {
+          "type": "string",
+          "description": "Month identifier in YYYY-MM format.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "areaId": {
+          "type": "string",
+          "description": "Identifier of the monitored area.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "confirmer": {
+          "type": "string",
+          "description": "Name / sign-off of Trưởng Labo / evaluator.",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "notes": {
+          "type": "string",
+          "description": "Evaluation notes for 5S evidence in the area.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the Admin or Supervisor who last updated the evaluation.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last evaluation update."
+        }
+      },
+      "required": ["monthKey", "areaId", "confirmer", "notes", "updatedBy", "updatedAt"]
+    },
+    "FiveSEvidencePhoto": {
+      "title": "FiveSEvidencePhoto",
+      "description": "Cloud-synced Before/After 5S photo pair for one (monthKey, areaId, categoryId) slice across overview, equipment, and infrastructure categories.",
+      "type": "object",
+      "properties": {
+        "monthKey": {
+          "type": "string",
+          "description": "Month identifier in YYYY-MM format.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "areaId": {
+          "type": "string",
+          "description": "Identifier of the monitored area.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryId": {
+          "type": "string",
+          "enum": ["overview", "equipment", "infrastructure"],
+          "description": "Standardized 5S evidence photo category."
+        },
+        "beforeImage": {
+          "type": "string",
+          "description": "Compact Before-5S data:image/... URI or empty string (<= 180,000 chars).",
+          "minLength": 0,
+          "maxLength": 180000
+        },
+        "afterImage": {
+          "type": "string",
+          "description": "Compact After-5S data:image/... URI or empty string (<= 180,000 chars).",
+          "minLength": 0,
+          "maxLength": 180000
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the last uploader.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last photo update."
+        }
+      },
+      "required": ["monthKey", "areaId", "categoryId", "beforeImage", "afterImage", "updatedBy", "updatedAt"]
     },
     "FiveSBackup": {
       "title": "FiveSBackup",
@@ -568,7 +665,15 @@
     },
     "/fiveSMonthlyRecords/{recordId}": {
       "schema": { "$ref": "#/entities/FiveSMonthlyRecord" },
-      "description": "Shared monthly 5S inspection records keyed by YYYY-MM__areaId; readable by active authorized users, fully writable by admins, scoped to checks and evidenceMeta for active auditors on their assignedAreaIds, and deletable strictly by admins."
+      "description": "Shared monthly 5S inspection records keyed by YYYY-MM__areaId; readable by active authorized users, fully writable by admins/supervisors, scoped to checks and 3-category evidenceMeta for active auditors on their assignedAreaIds, and deletable strictly by admins."
+    },
+    "/fiveSEvidenceReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/FiveSEvidenceReview" },
+      "description": "Trưởng Labo confirmation and evaluation notes for 5S evidence keyed by YYYY-MM__areaId; strictly readable and writable ONLY by active Admins and Supervisors, and deletable strictly by Admins."
+    },
+    "/fiveSEvidencePhotos/{photoDocId}": {
+      "schema": { "$ref": "#/entities/FiveSEvidencePhoto" },
+      "description": "Cloud-synced compressed Before/After 5S evidence photos keyed by YYYY-MM__areaId__categoryId; readable by active authorized users, writable by admins, supervisors, or scoped auditors on their assignedAreaIds, and deletable strictly by admins."
     },
     "/fiveSBackups/{backupId}": {
       "schema": { "$ref": "#/entities/FiveSBackup" },

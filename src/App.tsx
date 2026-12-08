@@ -27,6 +27,7 @@ import type {
 import {
   buildCloudBackupPayload,
   cloudDocumentsToState,
+  mergeEvidencePhotosIntoState,
   restoreStateFromBackup,
   type CloudBackupSnapshot,
 } from './utils/cloudSyncLogic';
@@ -42,6 +43,8 @@ import {
   deleteFeedbackRecord,
   ensureBootstrappedAdminRecord,
   fetchCloudBackups,
+  fetchEvidencePhotosOnce,
+  fetchEvidenceReviewsOnce,
   fetchFeedbackEmailSettingsOnce,
   fetchFiveSWorkspaceOnce,
   fetchOwnAuthorizationOnce,
@@ -51,15 +54,24 @@ import {
   submitOwnAccessRequest,
   subscribeAccessRequests,
   subscribeAuthorizedUsers,
+  subscribeEvidencePhotos,
   subscribeFeedbackRecords,
   subscribeOwnAccessRequest,
   subscribeOwnAuthorization,
   updateAuthorizedUserFields,
   updateFeedbackRecord,
   upsertCloudArea,
+  upsertCloudEvidencePhotos,
+  upsertCloudEvidenceReview,
   upsertCloudItem,
   upsertCloudMonthlyRecord,
 } from './utils/firebaseDb';
+import {
+  buildEvidenceEntry,
+  createEmptyCategoryPhotos,
+  normalizeEvidenceCategories,
+  stripStateEvidenceEvaluation,
+} from './utils/evidenceLogic';
 import {
   DEFAULT_FEEDBACK_EMAIL_SETTINGS,
   type FeedbackEmailSettings,
@@ -94,6 +106,7 @@ import {
   canAccessFeedback,
   canCreateFeedback,
   canEditFiveS,
+  canEvaluateEvidence,
   canManageAccess,
   canManageCatalog,
   canOperateAreaFiveS,
@@ -577,6 +590,8 @@ function FiveSWorkspace() {
   const isAdmin = effectiveAccess.authorized && canManageAccess(effectiveAccess.roles);
   const canViewFeedback =
     effectiveAccess.authorized && canViewFeedbackContent(effectiveAccess.roles);
+  const canEvaluate =
+    effectiveAccess.authorized && canEvaluateEvidence(effectiveAccess.roles);
   const canSubmitFeedback = effectiveAccess.authorized && canCreateFeedback(effectiveAccess.roles);
   const canEdit = effectiveAccess.authorized && canEditFiveS(effectiveAccess.roles);
   const canAdminCatalog = effectiveAccess.authorized && canManageCatalog(effectiveAccess.roles);
@@ -775,16 +790,25 @@ function FiveSWorkspace() {
     const hydrate = async () => {
       setCloudSyncBusy(true);
       try {
-        const [cloudDocs, backups] = await Promise.all([
+        const [cloudDocs, backups, reviews, photos] = await Promise.all([
           fetchFiveSWorkspaceOnce(),
           fetchCloudBackups(20).catch(() => [] as CloudBackupSnapshot[]),
+          canEvaluate
+            ? fetchEvidenceReviewsOnce().catch(() => ({}))
+            : Promise.resolve({}),
+          fetchEvidencePhotosOnce().catch(() => ({})),
         ]);
         if (cancelled) return;
         setCloudBackups(backups);
 
         if (Object.keys(cloudDocs.areas).length > 0) {
-          const merged = sanitizeFiveSState(cloudDocumentsToState(cloudDocs, stateRef.current));
-          setState(merged);
+          const baseLocal = canEvaluate
+            ? stateRef.current
+            : stripStateEvidenceEvaluation(stateRef.current);
+          const merged = sanitizeFiveSState(
+            cloudDocumentsToState(cloudDocs, baseLocal, canEvaluate ? reviews : {}, photos),
+          );
+          setState(canEvaluate ? merged : stripStateEvidenceEvaluation(merged));
           setLastCloudSyncAt(new Date().toISOString());
         } else if (canAdminCatalog) {
           // First-time cloud seed: upload existing local data so no local edits are lost
@@ -806,7 +830,22 @@ function FiveSWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [previewMode, authReady, authUser, effectiveAccess.authorized, canAdminCatalog]);
+  }, [previewMode, authReady, authUser, effectiveAccess.authorized, canAdminCatalog, canEvaluate]);
+
+  // Live sync for uploaded 5S evidence photos across mobile and desktop clients
+  useEffect(() => {
+    if (previewMode || !authReady || !authUser || !effectiveAccess.authorized) return;
+    const unsubscribe = subscribeEvidencePhotos(
+      (photos) => {
+        if (Object.keys(photos).length === 0) return;
+        setState((prev) => mergeEvidencePhotosIntoState(prev, photos));
+      },
+      (err) => {
+        console.error('subscribeEvidencePhotos error:', err);
+      },
+    );
+    return unsubscribe;
+  }, [previewMode, authReady, authUser, effectiveAccess.authorized]);
 
   // Keep selectedAreaId valid if areas change
   useEffect(() => {
@@ -815,9 +854,14 @@ function FiveSWorkspace() {
     }
   }, [state.areas, selectedAreaId]);
 
+  const visibleState = useMemo(
+    () => (canEvaluate ? state : stripStateEvidenceEvaluation(state)),
+    [canEvaluate, state],
+  );
+
   const systemStats = useMemo(
-    () => computeSystemCompliance(state, monthKey),
-    [state, monthKey],
+    () => computeSystemCompliance(visibleState, monthKey),
+    [visibleState, monthKey],
   );
 
   const pendingRequestCount = useMemo(
@@ -1483,23 +1527,94 @@ function FiveSWorkspace() {
 
   const handleSaveEvidence = (entry: EvidenceEntry) => {
     if (!canUploadEvidenceForArea(entry.areaId)) return;
+    const prevEntry = stateRef.current.evidence[entry.id];
+    const safeEntry: EvidenceEntry = canEvaluate
+      ? entry
+      : {
+          ...entry,
+          confirmer: prevEntry?.confirmer ?? '',
+          notes: prevEntry?.notes ?? '',
+        };
+
     const nextState: FiveSState = {
       ...stateRef.current,
       evidence: {
         ...stateRef.current.evidence,
-        [entry.id]: entry,
+        [safeEntry.id]: safeEntry,
       },
     };
     setState(nextState);
 
     if (!previewMode && authUser?.uid) {
-      void upsertCloudMonthlyRecord(
-        nextState,
-        entry.monthKey,
-        entry.areaId,
-        authUser.uid,
-        canEditPersonnel,
-      )
+      const uid = authUser.uid;
+      void Promise.all([
+        upsertCloudMonthlyRecord(
+          nextState,
+          safeEntry.monthKey,
+          safeEntry.areaId,
+          uid,
+          canEditPersonnel,
+        ),
+        upsertCloudEvidencePhotos(safeEntry, prevEntry, uid),
+        canEvaluate && (safeEntry.confirmer || safeEntry.notes)
+          ? upsertCloudEvidenceReview({
+              monthKey: safeEntry.monthKey,
+              areaId: safeEntry.areaId,
+              confirmer: safeEntry.confirmer,
+              notes: safeEntry.notes,
+              uid,
+            })
+          : Promise.resolve(),
+      ])
+        .then(() => setLastCloudSyncAt(new Date().toISOString()))
+        .catch(() => {
+          // Non-blocking background sync
+        });
+    }
+  };
+
+  const handleSaveEvaluation = (params: {
+    monthKey: string;
+    areaId: string;
+    confirmer: string;
+    notes: string;
+  }) => {
+    if (!canEvaluate) return;
+    const storageKey = createStorageKey(params.monthKey, params.areaId);
+    const prevEntry = stateRef.current.evidence[storageKey];
+    const nextEntry = buildEvidenceEntry({
+      id: storageKey,
+      monthKey: params.monthKey,
+      areaId: params.areaId,
+      categories: prevEntry
+        ? normalizeEvidenceCategories(prevEntry)
+        : {
+            overview: createEmptyCategoryPhotos(),
+            equipment: createEmptyCategoryPhotos(),
+            infrastructure: createEmptyCategoryPhotos(),
+          },
+      capturedAt: prevEntry?.capturedAt ?? '',
+      confirmer: params.confirmer,
+      notes: params.notes,
+    });
+
+    const nextState: FiveSState = {
+      ...stateRef.current,
+      evidence: {
+        ...stateRef.current.evidence,
+        [storageKey]: nextEntry,
+      },
+    };
+    setState(nextState);
+
+    if (!previewMode && authUser?.uid) {
+      void upsertCloudEvidenceReview({
+        monthKey: params.monthKey,
+        areaId: params.areaId,
+        confirmer: params.confirmer,
+        notes: params.notes,
+        uid: authUser.uid,
+      })
         .then(() => setLastCloudSyncAt(new Date().toISOString()))
         .catch(() => {
           // Non-blocking background sync
@@ -1732,7 +1847,7 @@ function FiveSWorkspace() {
 
           {activeTab === 'dashboard' && (
             <DashboardView
-              state={state}
+              state={visibleState}
               monthKey={monthKey}
               selectedAreaId={selectedAreaId}
               selectedDay={selectedDay}
@@ -1753,11 +1868,12 @@ function FiveSWorkspace() {
 
           {activeTab === 'bhvs' && (
             <BhvsSheetView
-              state={state}
+              state={visibleState}
               monthKey={monthKey}
               selectedAreaId={selectedAreaId}
               canManageCatalog={canAdminCatalog}
               canEditPersonnel={canEditPersonnel}
+              canEvaluateEvidence={canEvaluate}
               canOperateArea={canEditArea}
               isScopedAuditor={isScopedAuditor}
               onChangeMonth={setMonthKey}
@@ -1771,7 +1887,7 @@ function FiveSWorkspace() {
 
           {activeTab === 'data' && (
             <DataCatalogView
-              state={state}
+              state={visibleState}
               selectedAreaId={selectedAreaId}
               canManageCatalog={canAdminCatalog}
               onSelectArea={setSelectedAreaId}
@@ -1786,14 +1902,16 @@ function FiveSWorkspace() {
 
           {activeTab === 'evidence' && (
             <EvidenceView
-              state={state}
+              state={visibleState}
               monthKey={monthKey}
               selectedAreaId={selectedAreaId}
               canEditArea={canUploadEvidenceForArea}
+              canEvaluateEvidence={canEvaluate}
               isScopedAuditor={isScopedAuditor}
               onChangeMonth={setMonthKey}
               onSelectArea={setSelectedAreaId}
               onSaveEvidence={handleSaveEvidence}
+              onSaveEvaluation={handleSaveEvaluation}
               onOpenBhvs={(areaId) => {
                 setSelectedAreaId(areaId);
                 setActiveTab('bhvs');
@@ -1831,7 +1949,7 @@ function FiveSWorkspace() {
 
           {activeTab === 'archive' && (
             <ArchiveView
-              state={state}
+              state={visibleState}
               monthKey={monthKey}
               selectedAreaId={selectedAreaId}
               canEdit={canAdminCatalog}
@@ -1854,7 +1972,7 @@ function FiveSWorkspace() {
 
           {activeTab === 'sheets' && (
             <GoogleSheetsView
-              state={state}
+              state={visibleState}
               monthKey={monthKey}
               selectedAreaId={selectedAreaId}
               canManageCatalog={canAdminCatalog}
