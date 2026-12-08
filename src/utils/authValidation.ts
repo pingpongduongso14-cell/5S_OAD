@@ -106,8 +106,59 @@ export function extractFirebaseAuthCode(error: unknown): string {
   return '';
 }
 
-export function shouldFallbackToRedirect(error: unknown, isInIframe: boolean): boolean {
+export interface MobileBrowserEnv {
+  isMobile: boolean;
+  isIOS: boolean;
+  isInAppBrowser: boolean;
+  inAppName: string | null;
+}
+
+export function detectMobileBrowserEnv(userAgent = ''): MobileBrowserEnv {
+  const ua = userAgent || '';
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isMobile = isIOS || /Android|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+
+  const inAppPatterns: Array<{ name: string; regex: RegExp }> = [
+    { name: 'Zalo', regex: /Zalo/i },
+    { name: 'Messenger', regex: /FBAN\/Messenger|Messenger/i },
+    { name: 'Facebook', regex: /FBAN|FBAV|FB_IAB/i },
+    { name: 'Instagram', regex: /Instagram/i },
+    { name: 'LINE', regex: /Line\//i },
+    { name: 'TikTok', regex: /BytedanceWebview|musical_ly|TikTok/i },
+    { name: 'WeChat', regex: /MicroMessenger/i },
+    { name: 'WhatsApp', regex: /WhatsApp/i },
+    { name: 'WebView', regex: /; wv\)/i },
+  ];
+
+  for (const item of inAppPatterns) {
+    if (item.regex.test(ua)) {
+      return {
+        isMobile: true,
+        isIOS,
+        isInAppBrowser: true,
+        inAppName: item.name,
+      };
+    }
+  }
+
+  return {
+    isMobile,
+    isIOS,
+    isInAppBrowser: false,
+    inAppName: null,
+  };
+}
+
+export function shouldFallbackToRedirect(
+  error: unknown,
+  isInIframe: boolean,
+  userAgent = '',
+): boolean {
   if (isInIframe) return false;
+  const env = detectMobileBrowserEnv(userAgent);
+  // Avoid signInWithRedirect inside embedded in-app WebViews or iOS Safari where
+  // third-party storage partitioning (ITP) causes redirect loops or blank white screens.
+  if (env.isInAppBrowser || env.isIOS) return false;
   const code = extractFirebaseAuthCode(error);
   return (
     code === 'auth/popup-blocked' ||

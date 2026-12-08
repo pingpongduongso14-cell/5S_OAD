@@ -188,7 +188,7 @@ function FiveSWorkspace() {
   const [monthKey, setMonthKey] = useState<string>(DEFAULT_MONTH_KEY);
   const [selectedDay, setSelectedDay] = useState<number>(DEFAULT_SELECTED_DAY);
   const [selectedAreaId, setSelectedAreaId] = useState<string>(
-    () => loadFiveSState().areas[0]?.id ?? '',
+    () => state.areas[0]?.id ?? '',
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -261,6 +261,17 @@ function FiveSWorkspace() {
   useEffect(() => {
     if (previewMode) return;
     let active = true;
+    let resolvedAuth = false;
+
+    // Hard safety timeout so mobile WebViews / blocked IndexedDB never hang infinitely on boot
+    const authTimeout = window.setTimeout(() => {
+      if (active && !resolvedAuth) {
+        resolvedAuth = true;
+        setAuthReady(true);
+        setOwnAuthLoaded(true);
+      }
+    }, 6000);
+
     void completeGoogleRedirectIfNeeded()
       .then((redirectedUser) => {
         if (active && redirectedUser) {
@@ -276,6 +287,8 @@ function FiveSWorkspace() {
       });
 
     const unsubscribe = subscribeAuthUser((user) => {
+      resolvedAuth = true;
+      window.clearTimeout(authTimeout);
       setAuthUser(user);
       setAuthRevision((v) => v + 1);
       setAuthReady(true);
@@ -287,6 +300,7 @@ function FiveSWorkspace() {
     });
     return () => {
       active = false;
+      window.clearTimeout(authTimeout);
       unsubscribe();
     };
   }, [previewMode]);
@@ -323,21 +337,52 @@ function FiveSWorkspace() {
       return;
     }
 
+    let active = true;
+    let settled = false;
     setOwnAuthLoaded(false);
-    const isOwner = isBootstrappedAdminEmail(authUser.email);
+    const userEmail = authUser.email;
+    const isOwner = isBootstrappedAdminEmail(userEmail);
     if (isOwner) {
       void ensureBootstrappedAdminRecord(authUser.uid, authUser.displayName).catch(() => {
         // Non-blocking seed if owner doc doesn't exist yet
       });
     }
 
+    // Hard safety timeout for slow/restricted mobile carrier networks
+    const authDocTimeout = window.setTimeout(() => {
+      if (!active || settled) return;
+      void fetchOwnAuthorizationOnce(userEmail)
+        .then((record) => {
+          if (!active || settled) return;
+          settled = true;
+          setOwnAuthDoc(record);
+          setOwnAuthLoaded(true);
+        })
+        .catch(() => {
+          if (!active || settled) return;
+          settled = true;
+          setOwnAuthLoaded(true);
+          if (!isOwner) {
+            setAppAuthError(
+              'Kết nối máy chủ phân quyền chậm trên mạng di động. Vui lòng nhấn "Kiểm tra lại quyền" hoặc chuyển sang Wi-Fi/4G ổn định hơn.',
+            );
+          }
+        });
+    }, 8000);
+
     const unsubscribe = subscribeOwnAuthorization(
-      authUser.email,
+      userEmail,
       (record) => {
+        if (!active) return;
+        settled = true;
+        window.clearTimeout(authDocTimeout);
         setOwnAuthDoc(record);
         setOwnAuthLoaded(true);
       },
       (err) => {
+        if (!active) return;
+        settled = true;
+        window.clearTimeout(authDocTimeout);
         setOwnAuthLoaded(true);
         if (!isOwner) {
           setAppAuthError(
@@ -348,7 +393,11 @@ function FiveSWorkspace() {
         }
       },
     );
-    return unsubscribe;
+    return () => {
+      active = false;
+      window.clearTimeout(authDocTimeout);
+      unsubscribe();
+    };
   }, [previewMode, authReady, authUser, authRevision]);
 
   const effectiveAccess = useMemo(() => {
@@ -462,8 +511,9 @@ function FiveSWorkspace() {
         markDone();
       },
       (err) => {
-        setAdminListsLoading(false);
-        setFirestoreFatalError(err);
+        usersReady = true;
+        markDone();
+        console.error('subscribeAuthorizedUsers error:', err);
       },
     );
 
@@ -474,8 +524,9 @@ function FiveSWorkspace() {
         markDone();
       },
       (err) => {
-        setAdminListsLoading(false);
-        setFirestoreFatalError(err);
+        requestsReady = true;
+        markDone();
+        console.error('subscribeAccessRequests error:', err);
       },
     );
 
@@ -1201,7 +1252,7 @@ function FiveSWorkspace() {
     : authUser?.email ?? '';
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+    <div className="min-h-screen min-h-dvh flex bg-slate-50 text-slate-900 overflow-x-clip">
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}

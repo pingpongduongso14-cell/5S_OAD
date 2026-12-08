@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  detectMobileBrowserEnv,
   extractFirebaseAuthCode,
   formatFirebaseAuthError,
   shouldFallbackToRedirect,
@@ -97,4 +98,66 @@ test('formatFirebaseAuthError maps unauthorized-domain, popup-blocked, operation
   assert.equal(shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false), true);
   assert.equal(shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, true), false);
   assert.equal(shouldFallbackToRedirect({ code: 'auth/popup-closed-by-user' }, false), false);
+});
+
+test('detectMobileBrowserEnv and shouldFallbackToRedirect protect iOS Safari and in-app WebViews', () => {
+  const zaloUA =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Zalo iOS/240101';
+  const messengerUA =
+    'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Mobile Safari/537.36 [FBAN/MessengerForiOS;FBAV/440.0]';
+  const whatsappUA = 'WhatsApp/2.24.1';
+  const androidWebViewUA =
+    'Mozilla/5.0 (Linux; Android 13; SM-A536E Build/TP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/118.0.0.0 Mobile Safari/537.36';
+  const iosSafariUA =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1';
+  const androidChromeUA =
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+  const desktopChromeUA =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+  assert.deepEqual(detectMobileBrowserEnv(zaloUA), {
+    isMobile: true,
+    isIOS: true,
+    isInAppBrowser: true,
+    inAppName: 'Zalo',
+  });
+  assert.equal(detectMobileBrowserEnv(messengerUA).inAppName, 'Messenger');
+  assert.equal(detectMobileBrowserEnv(whatsappUA).inAppName, 'WhatsApp');
+  assert.equal(detectMobileBrowserEnv(androidWebViewUA).inAppName, 'WebView');
+
+  assert.deepEqual(detectMobileBrowserEnv(iosSafariUA), {
+    isMobile: true,
+    isIOS: true,
+    isInAppBrowser: false,
+    inAppName: null,
+  });
+  assert.deepEqual(detectMobileBrowserEnv(androidChromeUA), {
+    isMobile: true,
+    isIOS: false,
+    isInAppBrowser: false,
+    inAppName: null,
+  });
+  assert.deepEqual(detectMobileBrowserEnv(desktopChromeUA), {
+    isMobile: false,
+    isIOS: false,
+    isInAppBrowser: false,
+    inAppName: null,
+  });
+
+  // Never fall back to signInWithRedirect inside Zalo/WebView or iOS Safari
+  assert.equal(shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false, zaloUA), false);
+  assert.equal(shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false, iosSafariUA), false);
+  assert.equal(
+    shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false, androidWebViewUA),
+    false,
+  );
+  // Allow redirect fallback on standard Android Chrome or Desktop when popup is blocked
+  assert.equal(
+    shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false, androidChromeUA),
+    true,
+  );
+  assert.equal(
+    shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false, desktopChromeUA),
+    true,
+  );
 });

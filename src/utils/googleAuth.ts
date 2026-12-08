@@ -1,9 +1,14 @@
 import { getApps, initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
   createUserWithEmailAndPassword,
   getAuth,
   getRedirectResult,
+  inMemoryPersistence,
+  initializeAuth,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -11,17 +16,36 @@ import {
   signInWithPopup,
   signInWithRedirect,
   updateProfile,
+  type Auth,
   type User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { shouldFallbackToRedirect } from './authValidation';
+import { detectMobileBrowserEnv, shouldFallbackToRedirect } from './authValidation';
 
 export const SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
 ] as const;
 
 export const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+
+function createMobileSafeAuth(): Auth {
+  // Use browserLocalPersistence -> browserSessionPersistence -> inMemoryPersistence
+  // to prevent iOS Safari & mobile WebView IndexedDB lockups that cause blank/stuck login screens.
+  try {
+    return initializeAuth(app, {
+      persistence: [
+        browserLocalPersistence,
+        browserSessionPersistence,
+        inMemoryPersistence,
+      ],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
+export const auth = createMobileSafeAuth();
 auth.languageCode = 'vi';
 
 const basicProvider = new GoogleAuthProvider();
@@ -45,6 +69,11 @@ function isRunningInIframe(): boolean {
   } catch {
     return true;
   }
+}
+
+function getCurrentUserAgent(): string {
+  if (typeof navigator === 'undefined') return '';
+  return navigator.userAgent || '';
 }
 
 export function subscribeAuthUser(callback: (user: User | null) => void): () => void {
@@ -72,7 +101,14 @@ export function initAuth(
 
 export async function completeGoogleRedirectIfNeeded(): Promise<User | null> {
   if (isRunningInIframe()) return null;
-  const result = await getRedirectResult(auth);
+  const env = detectMobileBrowserEnv(getCurrentUserAgent());
+  if (env.isInAppBrowser) return null;
+
+  // Guard against mobile Safari getRedirectResult hangs with a hard timeout
+  const timeoutPromise = new Promise<null>((resolve) => {
+    setTimeout(() => resolve(null), 5000);
+  });
+  const result = await Promise.race([getRedirectResult(auth), timeoutPromise]);
   if (!result) return null;
   const credential = GoogleAuthProvider.credentialFromResult(result);
   if (credential?.accessToken) {
@@ -89,12 +125,20 @@ export async function signInForAppAccess(): Promise<{
   if (isSigningIn) {
     return { user: auth.currentUser, accessToken: cachedAccessToken };
   }
+  const ua = getCurrentUserAgent();
+  const env = detectMobileBrowserEnv(ua);
+  if (env.isInAppBrowser) {
+    throw new Error(
+      `Trình duyệt tích hợp (${env.inAppName || 'WebView'}) chặn đăng nhập Google và dễ gây màn hình trắng. Hãy nhấn nút chia sẻ/menu góc trên để mở bằng Safari hoặc Chrome, hoặc dùng tài khoản Email & Mật khẩu bên dưới.`,
+    );
+  }
+
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, basicProvider);
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (err) {
-    if (shouldFallbackToRedirect(err, isRunningInIframe())) {
+    if (shouldFallbackToRedirect(err, isRunningInIframe(), ua)) {
       await signInWithRedirect(auth, basicProvider);
       return { user: null, accessToken: null, redirected: true };
     }
@@ -141,6 +185,12 @@ export async function reloadAuthUser(): Promise<User | null> {
 }
 
 export async function googleSignIn(): Promise<{ user: User; accessToken: string }> {
+  const env = detectMobileBrowserEnv(getCurrentUserAgent());
+  if (env.isInAppBrowser) {
+    throw new Error(
+      `Vui lòng mở ứng dụng bằng Safari hoặc Chrome (thay vì trình duyệt trong ${env.inAppName || 'ứng dụng'}) để kết nối Google Sheets.`,
+    );
+  }
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, sheetsProvider);

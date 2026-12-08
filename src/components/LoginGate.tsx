@@ -1,10 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Check,
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
@@ -19,6 +22,7 @@ import {
 } from 'lucide-react';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import {
+  detectMobileBrowserEnv,
   validateEmailSignInInput,
   validateRegistrationInput,
   validateResetEmailInput,
@@ -94,6 +98,39 @@ export function LoginGate({
   const [panelError, setPanelError] = useState('');
   const [panelSuccess, setPanelSuccess] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const mobileEnv = useMemo(
+    () =>
+      detectMobileBrowserEnv(
+        typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      ),
+    [],
+  );
+
+  const handleCopyCurrentLink = async () => {
+    if (typeof window === 'undefined') return;
+    const url = window.location.href;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const input = document.createElement('input');
+        input.value = url;
+        input.setAttribute('readonly', '');
+        input.style.position = 'fixed';
+        input.style.opacity = '0';
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+      }
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      setCopiedLink(false);
+    }
+  };
 
   // Email verification state
   const [verifyBusy, setVerifyBusy] = useState(false);
@@ -312,7 +349,7 @@ export function LoginGate({
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+      <div className="min-h-screen min-h-dvh bg-slate-50 flex items-center justify-center p-6">
         <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xs text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-teal-50 text-teal-700 border border-teal-200/70">
             <ClipboardCheck className="h-6 w-6" />
@@ -334,7 +371,7 @@ export function LoginGate({
     const displayedError = panelError || authError;
 
     return (
-      <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-center px-4 py-8 sm:px-6">
+      <div className="min-h-screen min-h-dvh bg-slate-50 text-slate-900 flex flex-col justify-center px-4 py-8 sm:px-6">
         <div className="mx-auto w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
           {/* Left editorial summary column */}
           <div className="order-last lg:order-first lg:col-span-5 bg-slate-900 text-white p-7 sm:p-9 flex flex-col justify-between gap-8">
@@ -418,6 +455,45 @@ export function LoginGate({
                 >
                   <UserPlus className="h-3.5 w-3.5" />
                   Đăng ký tài khoản mới
+                </button>
+              </div>
+            )}
+
+            {mobileEnv.isInAppBrowser && (
+              <div
+                role="status"
+                className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950 space-y-2.5"
+              >
+                <div className="flex items-start gap-2">
+                  <ExternalLink className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
+                  <div className="leading-relaxed">
+                    <p className="font-semibold text-amber-900">
+                      Đang mở trong trình duyệt nội bộ ({mobileEnv.inAppName || 'Ứng dụng'})
+                    </p>
+                    <p className="mt-0.5 text-amber-800">
+                      Google chặn đăng nhập trực tiếp trong trình duyệt tích hợp của Zalo,
+                      Messenger, Facebook hoặc WhatsApp (dễ gây màn hình trắng). Hãy mở liên kết
+                      này bằng <strong>Safari</strong> hoặc <strong>Chrome</strong>, hoặc đăng nhập
+                      trực tiếp bằng <strong>Email &amp; Mật khẩu</strong> bên dưới.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyCurrentLink}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100/60 transition-colors"
+                >
+                  {copiedLink ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      Đã sao chép link — hãy dán vào Chrome / Safari
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Sao chép link để mở bằng Chrome / Safari
+                    </>
+                  )}
                 </button>
               </div>
             )}
@@ -771,7 +847,7 @@ export function LoginGate({
   // Signed in, but email not verified yet (e.g. newly registered Email/Password account)
   if (accessResult.reason === 'unverified_email') {
     return (
-      <div className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center px-4 py-10">
+      <div className="min-h-screen min-h-dvh bg-slate-50 text-slate-900 flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs">
           <div className="flex items-start gap-3.5">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border bg-amber-50 text-amber-700 border-amber-200">
@@ -855,7 +931,7 @@ export function LoginGate({
   const canSubmitNewRequest = !ownRequest || ownRequest.status === 'rejected';
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center px-4 py-10">
+    <div className="min-h-screen min-h-dvh bg-slate-50 text-slate-900 flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs">
         <div className="flex items-start gap-3.5">
           <div

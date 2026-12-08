@@ -7,6 +7,7 @@ import {
   getDocFromServer,
   getDocs,
   getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
   orderBy,
@@ -16,6 +17,7 @@ import {
   updateDoc,
   writeBatch,
   type DocumentData,
+  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type { Area, ChecklistItem, FiveSState } from '../types/fiveS';
@@ -50,7 +52,19 @@ import {
   type UserRole,
 } from './rbacLogic';
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function createMobileSafeFirestore(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      { experimentalAutoDetectLongPolling: true },
+      firebaseConfig.firestoreDatabaseId,
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createMobileSafeFirestore();
 
 export enum OperationType {
   CREATE = 'create',

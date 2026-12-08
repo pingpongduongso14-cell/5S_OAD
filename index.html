@@ -2,7 +2,7 @@
 <html lang="vi">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>5S_OAD</title>
     <meta
       name="description"
@@ -23,7 +23,102 @@
     />
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-teal-100 selection:text-teal-900">
-    <div id="root"></div>
+    <div id="root">
+      <div
+        id="boot-placeholder"
+        style="min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:#f8fafc;color:#0f172a;font-family:system-ui,-apple-system,sans-serif"
+      >
+        <div
+          style="width:100%;max-width:380px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:28px 24px;text-align:center;box-shadow:0 1px 2px rgba(15,23,42,0.05)"
+        >
+          <div style="font-size:18px;font-weight:700;color:#0f172a;letter-spacing:-0.01em">
+            5S_OAD
+          </div>
+          <p id="boot-status" style="margin:8px 0 0;font-size:13px;color:#64748b;line-height:1.5">
+            Đang tải ứng dụng 5S_OAD...
+          </p>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var RELOAD_KEY = '5s_oad_chunk_reload';
+        function renderBootFallback(reason) {
+          if (window.__5S_OAD_BOOTED__) return;
+          var root = document.getElementById('root');
+          if (!root) return;
+          root.textContent = '';
+          var wrap = document.createElement('div');
+          wrap.style.cssText =
+            'min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;background:#f8fafc;color:#0f172a;font-family:system-ui,-apple-system,sans-serif';
+          var card = document.createElement('div');
+          card.style.cssText =
+            'width:100%;max-width:420px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;box-shadow:0 1px 3px rgba(15,23,42,0.08)';
+          var title = document.createElement('h1');
+          title.textContent = 'Không thể khởi động 5S_OAD trên trình duyệt này';
+          title.style.cssText = 'margin:0;font-size:16px;font-weight:700;color:#0f172a';
+          var desc = document.createElement('p');
+          desc.textContent =
+            reason ||
+            'Trình duyệt có thể đang lưu phiên bản cũ hoặc mạng di động không ổn định. Hãy tải lại trang hoặc mở liên kết bằng Chrome / Safari.';
+          desc.style.cssText = 'margin:10px 0 0;font-size:13px;line-height:1.55;color:#475569';
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = 'Tải lại trang';
+          btn.style.cssText =
+            'margin-top:16px;width:100%;padding:10px 16px;border:none;border-radius:10px;background:#0f766e;color:#ffffff;font-size:14px;font-weight:600;cursor:pointer';
+          btn.onclick = function () {
+            try {
+              sessionStorage.removeItem(RELOAD_KEY);
+            } catch (e) {}
+            window.location.reload();
+          };
+          card.appendChild(title);
+          card.appendChild(desc);
+          card.appendChild(btn);
+          wrap.appendChild(card);
+          root.appendChild(wrap);
+        }
+
+        function handlePreBootFailure(msg) {
+          if (window.__5S_OAD_BOOTED__) return;
+          var text = String(msg || '');
+          var isChunkErr =
+            /Loading chunk|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
+              text,
+            );
+          if (isChunkErr) {
+            try {
+              if (!sessionStorage.getItem(RELOAD_KEY)) {
+                sessionStorage.setItem(RELOAD_KEY, '1');
+                window.location.reload();
+                return;
+              }
+            } catch (e) {}
+          }
+          renderBootFallback();
+        }
+
+        window.addEventListener('error', function (e) {
+          if (!window.__5S_OAD_BOOTED__) {
+            handlePreBootFailure(e && e.message);
+          }
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+          if (!window.__5S_OAD_BOOTED__) {
+            var reason = e && e.reason;
+            handlePreBootFailure(reason && reason.message ? reason.message : reason);
+          }
+        });
+        window.setTimeout(function () {
+          if (!window.__5S_OAD_BOOTED__) {
+            renderBootFallback(
+              'Ứng dụng khởi động lâu bất thường trên thiết bị này. Hãy nhấn "Tải lại trang" hoặc mở bằng trình duyệt Chrome / Safari mới nhất.',
+            );
+          }
+        }, 12000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,42 +1,70 @@
-import type { FiveSState } from '../types/fiveS';
+import type { FiveSState, Frequency } from '../types/fiveS';
 import { createSeedState } from '../data/seedData';
 import { sortAreasByCode } from './fiveSLogic';
 
 const STORAGE_KEY = 'bhvs_002_1_five_s_state_v1';
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 export function sanitizeFiveSState(state: FiveSState): FiveSState {
+  const safeAreas = Array.isArray(state.areas) ? state.areas : [];
+  const safeItems = Array.isArray(state.items) ? state.items : [];
+
   const usedAreaIds = new Set<string>();
   const areas = sortAreasByCode(
-    state.areas.map((area, idx) => {
-      const baseId = (area.id || `area-${idx + 1}`).trim() || `area-${idx + 1}`;
-      let id = baseId;
-      let suffix = 2;
-      while (usedAreaIds.has(id)) {
-        id = `${baseId}-${suffix}`;
-        suffix += 1;
-      }
-      usedAreaIds.add(id);
-      return id === area.id ? area : { ...area, id };
-    }),
+    safeAreas
+      .filter((area) => isPlainObject(area))
+      .map((area, idx) => {
+        const baseId = String(area.id || `area-${idx + 1}`).trim() || `area-${idx + 1}`;
+        let id = baseId;
+        let suffix = 2;
+        while (usedAreaIds.has(id)) {
+          id = `${baseId}-${suffix}`;
+          suffix += 1;
+        }
+        usedAreaIds.add(id);
+        return {
+          id,
+          code: String(area.code ?? `KV-${String(idx + 1).padStart(2, '0')}`),
+          name: String(area.name ?? `Khu vực ${idx + 1}`),
+          department: String(area.department ?? ''),
+          supervisor: String(area.supervisor ?? ''),
+        };
+      }),
   );
 
   const usedItemIds = new Set<string>();
-  const items = state.items.map((item, idx) => {
-    const baseId = (item.id || `item-${idx + 1}`).trim() || `item-${idx + 1}`;
-    let id = baseId;
-    let suffix = 2;
-    while (usedItemIds.has(id)) {
-      id = `${baseId}-${suffix}`;
-      suffix += 1;
-    }
-    usedItemIds.add(id);
-    return id === item.id ? item : { ...item, id };
-  });
+  const items = safeItems
+    .filter((item) => isPlainObject(item))
+    .map((item, idx) => {
+      const baseId = String(item.id || `item-${idx + 1}`).trim() || `item-${idx + 1}`;
+      let id = baseId;
+      let suffix = 2;
+      while (usedItemIds.has(id)) {
+        id = `${baseId}-${suffix}`;
+        suffix += 1;
+      }
+      usedItemIds.add(id);
+      const freq: Frequency =
+        item.frequency === 'weekly' || item.frequency === 'monthly' ? item.frequency : 'daily';
+      return {
+        id,
+        areaId: String(item.areaId ?? ''),
+        frequency: freq,
+        equipment: String(item.equipment ?? ''),
+        assignee: String(item.assignee ?? ''),
+      };
+    });
 
   return {
-    ...state,
     areas,
     items,
+    checks: isPlainObject(state.checks) ? state.checks : {},
+    archiveMeta: isPlainObject(state.archiveMeta) ? state.archiveMeta : {},
+    personnel: isPlainObject(state.personnel) ? state.personnel : {},
+    evidence: isPlainObject(state.evidence) ? state.evidence : {},
   };
 }
 
@@ -48,21 +76,22 @@ export function loadFiveSState(): FiveSState {
     }
     const parsed = JSON.parse(raw) as Partial<FiveSState>;
     if (
-      !parsed ||
+      !isPlainObject(parsed) ||
       !Array.isArray(parsed.areas) ||
       !Array.isArray(parsed.items) ||
-      typeof parsed.checks !== 'object'
+      !isPlainObject(parsed.checks)
     ) {
       return createSeedState();
     }
-    return sanitizeFiveSState({
+    const sanitized = sanitizeFiveSState({
       areas: parsed.areas,
       items: parsed.items,
-      checks: parsed.checks ?? {},
-      archiveMeta: parsed.archiveMeta ?? {},
-      personnel: parsed.personnel ?? {},
-      evidence: parsed.evidence ?? {},
+      checks: parsed.checks,
+      archiveMeta: isPlainObject(parsed.archiveMeta) ? parsed.archiveMeta : {},
+      personnel: isPlainObject(parsed.personnel) ? parsed.personnel : {},
+      evidence: isPlainObject(parsed.evidence) ? parsed.evidence : {},
     });
+    return sanitized.areas.length > 0 ? sanitized : createSeedState();
   } catch {
     return createSeedState();
   }
