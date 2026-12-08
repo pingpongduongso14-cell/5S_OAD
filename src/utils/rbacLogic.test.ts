@@ -5,6 +5,8 @@ import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   MAX_ASSIGNED_AREAS,
   ROLE_META,
+  canAccessProposals,
+  canCreateProposal,
   canEditFiveS,
   canEvaluateEvidence,
   canManageAccess,
@@ -331,4 +333,17 @@ test('validateAccessRequestInput enforces required fields and maxLength bounds',
     reason: 'r'.repeat(301),
   });
   assert.equal(hugeReason.ok, false);
+});
+
+test('proposal (Kiến nghị) RBAC allows any active user to create while restricting management to Admin and Supervisor', () => {
+  assert.equal(canCreateProposal(['admin']), true);
+  assert.equal(canCreateProposal(['supervisor']), true);
+  assert.equal(canCreateProposal(['auditor']), true);
+  assert.equal(canCreateProposal(['viewer']), true);
+  assert.equal(canCreateProposal([]), false);
+
+  assert.equal(canAccessProposals(['admin']), true);
+  assert.equal(canAccessProposals(['supervisor']), true);
+  assert.equal(canAccessProposals(['auditor']), false);
+  assert.equal(canAccessProposals(['viewer']), false);
 });

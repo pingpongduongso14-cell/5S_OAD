@@ -1,98 +1,174 @@
 import {
   ArrowDown,
   ArrowUpRight,
+  Camera,
   CheckSquare,
   Diamond,
   Info,
+  Lightbulb,
+  Lock,
+  MessageSquareWarning,
   Play,
   ShieldCheck,
   Square,
+  Users,
 } from 'lucide-react';
 import type { TabId } from '../types/fiveS';
 
 interface SopGuideViewProps {
   onNavigate: (tab: TabId) => void;
+  isAdmin?: boolean;
+  canViewFeedback?: boolean;
 }
 
-const SHEET_ROLES: Array<{ tab: TabId; code: string; desc: string }> = [
-  {
-    tab: 'bhvs',
-    code: 'BHVS 002/1',
-    desc: 'Phiếu theo dõi 5S chính: chọn khu vực (C6), chấm tick (D9:AD46) và xem tỷ lệ.',
-  },
+interface ModuleSummary {
+  tab: TabId;
+  code: string;
+  label: string;
+  desc: string;
+  adminOnly?: boolean;
+}
+
+const APP_MODULES: ModuleSummary[] = [
   {
     tab: 'dashboard',
     code: 'DASHBOARD',
-    desc: 'Giao diện trực quan: tổng hợp tuân thủ và biểu đồ thống kê trạng thái thực hiện 5S.',
+    label: 'Bảng điều khiển',
+    desc: 'Tổng hợp tỷ lệ tuân thủ toàn hệ thống và từng khu vực, biểu đồ phân bố trạng thái, tiến độ theo ngày và danh sách hạng mục dưới 90% cần ưu tiên.',
+  },
+  {
+    tab: 'bhvs',
+    code: 'BHVS 002/1',
+    label: 'Phiếu theo dõi 5S',
+    desc: 'Phiếu chấm chính: chọn khu vực (C6), chấm tick (D9:AD46), cập nhật nhân sự xác nhận (G2:L4 cho Quản trị/Giám sát), xem ảnh minh chứng (B48:AF54) và in biểu mẫu.',
   },
   {
     tab: 'data',
     code: 'DATA',
-    desc: 'Dữ liệu gốc: danh mục hạng mục, định kỳ và người thực hiện.',
+    label: 'Danh mục dữ liệu',
+    desc: 'Quản lý danh mục khu vực (KV) và hạng mục kiểm tra theo định kỳ (Hàng ngày/Tuần/Tháng). Chỉ Quản trị viên được thêm, sửa hoặc xóa danh mục.',
   },
   {
     tab: 'evidence',
     code: 'MINH CHỨNG 5S',
-    desc: 'Kho ảnh minh chứng Trước / Sau 5S theo từng khu vực.',
+    label: 'Ảnh minh chứng 5S',
+    desc: 'Lưu ảnh Trước / Sau 5S theo 3 thể loại chuẩn cho mỗi khu vực; tự nén ảnh từ điện thoại/máy tính, tự động lưu Cloud và giữ riêng phần đánh giá Trưởng Labo cho Quản trị & Giám sát.',
+  },
+  {
+    tab: 'feedback',
+    code: 'PHẢN ÁNH 5S',
+    label: 'Phản ánh',
+    desc: 'Mọi tài khoản đều tạo được phản ánh 5S mới kèm ảnh và gửi email đến Trưởng phòng (Google hoặc email công ty). Kết quả xử lý chỉ Quản trị viên & Giám sát được xem.',
+  },
+  {
+    tab: 'proposal',
+    code: 'KIẾN NGHỊ 5S',
+    label: 'Kiến nghị',
+    desc: 'Đề xuất thay đổi khu vực phụ trách, cải tiến quy trình thực hiện hoặc đề xuất giải pháp 5S và gửi toàn bộ nội dung đến email Trưởng phòng.',
   },
   {
     tab: 'archive',
     code: 'LƯU TRỮ 5S',
-    desc: 'Cơ sở dữ liệu lưu trạng thái checkbox (JSON) theo khu vực.',
+    label: 'Sao lưu & Xuất bản',
+    desc: 'Theo dõi trạng thái đồng bộ Cloud theo thời gian thực, tạo/khôi phục bản sao lưu đám mây, xuất nhập JSON lưu trữ 5S và chia sẻ liên kết gói 5S_OAD.',
+  },
+  {
+    tab: 'sheets',
+    code: 'GOOGLE SHEETS',
+    label: 'Google Sheets',
+    desc: 'Dành cho Quản trị viên đăng nhập Google để khởi tạo tệp chuẩn và đồng bộ hai chiều 4 trang tính: BHVS 002/1, DATA, LƯU TRỮ 5S và MINH CHỨNG 5S.',
+  },
+  {
+    tab: 'access',
+    code: 'PHÂN QUYỀN',
+    label: 'Phân quyền đăng nhập',
+    desc: 'Dành cho Quản trị viên duyệt yêu cầu truy cập, gán nhiều vai trò kết hợp, phân công phạm vi khu vực (KV) cho nhân sự thực hiện 5S hoặc thu hồi quyền.',
+    adminOnly: true,
+  },
+];
+
+const RBAC_ROLES = [
+  {
+    role: 'Quản trị viên (Admin)',
+    scope: 'Toàn hệ thống',
+    summary:
+      'Toàn quyền chấm 5S, quản lý DATA, sao lưu Cloud, đồng bộ Google Sheets, đánh giá Trưởng Labo, xử lý Phản ánh và quản trị Phân quyền.',
+  },
+  {
+    role: 'Giám sát (Supervisor)',
+    scope: 'Tất cả khu vực',
+    summary:
+      'Chấm BHVS 002/1 & cập nhật nhân sự (G2:L4), tải ảnh & nhập xác nhận/đánh giá Trưởng Labo, xem và xử lý toàn bộ Phản ánh 5S (không sửa DATA hay Phân quyền).',
+  },
+  {
+    role: 'Nhân sự thực hiện 5S (Auditor)',
+    scope: 'Theo KV được phân công',
+    summary:
+      'Chấm điểm BHVS 002/1 và tải ảnh minh chứng (3 thể loại) thuộc các khu vực được giao; tạo Phản ánh mới & gửi mail Trưởng phòng; các mục khác ở chế độ chỉ xem.',
+  },
+  {
+    role: 'Chỉ xem báo cáo (Viewer)',
+    scope: 'Chỉ xem & Phản ánh mới',
+    summary:
+      'Xem Dashboard, phiếu BHVS 002/1, ảnh minh chứng và lịch sử lưu trữ; có quyền tạo Phản ánh 5S mới; không thấy đánh giá Trưởng Labo và danh sách kết quả Phản ánh.',
   },
 ];
 
 const OPERATIONAL_NOTES = [
   {
     num: '01',
-    title: 'Bảo vệ trang tính & công thức tự động',
+    title: 'Quy ước chấm BHVS 002/1 & bảo vệ công thức',
     detail:
-      'Trang BHVS 002/1 đã được bảo vệ; chỉ chỉnh sửa tại C6 (Khu vực), G2:L4 (Nhân sự) và D9:AD46 (Checkbox). Không sửa cột AE:AF hay vùng tổng hợp M2:AC4.',
+      'Chỉ chấm tại D9:AD46 theo đúng định kỳ: Hàng ngày (trừ Chủ nhật), Hàng tuần vào Thứ 6, Hàng tháng vào ngày cuối tháng; ô "—" là ngày không áp dụng. Chỉ Quản trị & Giám sát chỉnh sửa thông tin nhân sự tại G2:L4; cột tỷ lệ AE:AF và vùng tổng hợp tự động tính.',
   },
   {
     num: '02',
-    title: 'Không tự ý sửa trang LƯU TRỮ 5S',
+    title: 'Ảnh minh chứng 3 thể loại & tự động lưu từ thiết bị di động',
     detail:
-      'Trang LƯU TRỮ 5S lưu chuỗi JSON đồng bộ tự động vùng chấm điểm D9:AD46. Chỉnh sửa thủ công có thể làm lỗi hiển thị checkbox.',
+      'Mỗi khu vực cần đủ ảnh Trước/Sau 5S cho: (1) Tổng quan khu vực phụ trách, (2) Thiết bị/Dụng cụ, và (3) Cơ sở hạ tầng (sàn, cửa ra vào, kính, bàn làm việc, bệ thí nghiệm...). Ảnh tải từ điện thoại hoặc máy tính được tự động nén, lưu ngay và đồng bộ tức thời sang BHVS 002/1!B48:AF54.',
   },
   {
     num: '03',
-    title: 'Chuẩn hóa danh mục tại DATA',
+    title: 'Bảo mật đánh giá Trưởng Labo & kết quả Phản ánh',
     detail:
-      'Khi thêm thiết bị/khu vực mới tại DATA, cần giữ nguyên cấu trúc cột Định kỳ, Thiết bị và Người thực hiện.',
+      'Mục "Xác nhận của Trưởng Labo & Ghi chú đánh giá" (tại MINH CHỨNG 5S và BHVS 002/1) cùng danh sách kết quả xử lý tại PHẢN ÁNH 5S chỉ hiển thị với Quản trị viên và Giám sát. Mọi tài khoản đều có quyền tạo phản ánh mới và gửi nội dung đến email Trưởng phòng (Google hoặc email công ty).',
   },
   {
     num: '04',
-    title: 'Quy ước đánh dấu & minh chứng',
+    title: 'Sao lưu đám mây, LƯU TRỮ 5S & Google Sheets',
     detail:
-      'Chỉ đánh dấu ☑ khi hoàn tất (Hàng ngày; Hàng tuần vào T6; Hàng tháng vào ngày cuối tháng); ô "—" là ngày không áp dụng. Luôn đính kèm ảnh Trước/Sau 5S rõ nét.',
+      'Dữ liệu chấm điểm, nhân sự và ảnh minh chứng được đồng bộ tự động lên Cloud theo thời gian thực. Quản trị viên sử dụng LƯU TRỮ 5S để chốt bản sao lưu đám mây / xuất JSON, chia sẻ liên kết 5S_OAD và dùng GOOGLE SHEETS để đồng bộ hai chiều với bảng tính doanh nghiệp.',
   },
 ];
 
-export function SopGuideView({ onNavigate }: SopGuideViewProps) {
+export function SopGuideView({
+  onNavigate,
+  isAdmin = false,
+  canViewFeedback = false,
+}: SopGuideViewProps) {
   return (
     <div className="space-y-8">
       <div className="pb-6 border-b border-slate-200">
         <p className="text-xs font-semibold text-teal-800">
-          Hướng dẫn sử dụng nhanh · Quy trình thao tác chuẩn (SOP)
+          HƯỚNG DẪN · Quy trình vận hành chuẩn (SOP) · Cấu trúc hệ thống 5S_OAD
         </p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-          Hướng dẫn sử dụng nhanh Hệ thống Theo dõi Vệ sinh 5S
+          Quy trình hướng dẫn sử dụng Hệ thống Theo dõi Vệ sinh 5S
         </h1>
         <p className="mt-1 text-sm text-slate-600 max-w-3xl">
-          Quy trình thao tác chuẩn từ chọn khu vực, chấm điểm định kỳ đến lưu trữ ảnh minh chứng và đối chiếu đồng bộ dữ liệu. Nhấn vào từng bước để đi thẳng đến màn hình thao tác.
+          Quy trình thao tác chuẩn phù hợp đầy đủ các phân hệ hiện hành của ứng dụng: từ đăng nhập phân quyền, theo dõi tổng quan, chấm điểm BHVS 002/1, tải ảnh minh chứng 3 thể loại, phản ánh sự cố đến lưu trữ Cloud và đồng bộ Google Sheets. Nhấn vào từng khối để mở màn hình tương ứng.
         </p>
       </div>
 
-      {/* 2-Column Layout: Flowchart (Left 7 cols) + Legend, Roles & Notes (Right 5 cols) */}
+      {/* 2-Column Layout: Flowchart (Left 7 cols) + Modules, Roles & Notes (Right 5 cols) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
         {/* Interactive Flowchart */}
         <section
           aria-labelledby="sop-flowchart-heading"
-          className="xl:col-span-7 bg-white border border-slate-200 rounded-xl p-6"
+          className="xl:col-span-7 bg-white border border-slate-200 rounded-xl p-5 sm:p-6"
         >
           <h2 id="sop-flowchart-heading" className="text-base font-bold text-slate-900 mb-6">
-            Sơ đồ quy trình vận hành chuẩn
+            Sơ đồ quy trình vận hành chuẩn trên 5S_OAD
           </h2>
 
           <div className="flex flex-col items-center space-y-3">
@@ -103,8 +179,11 @@ export function SopGuideView({ onNavigate }: SopGuideViewProps) {
                 BẮT ĐẦU
               </div>
               <p className="text-sm mt-1">
-                Mở hệ thống PHIẾU THEO DÕI 5S &amp; kiểm tra Tháng/Năm tại{' '}
-                <span className="font-mono text-teal-200">BHVS 002/1!C4</span>
+                Đăng nhập tài khoản được phân quyền &amp; chọn Tháng/Năm theo dõi (
+                <span className="font-mono text-teal-200">BHVS 002/1!C4</span>)
+              </p>
+              <p className="text-xs text-slate-300 mt-1">
+                Hệ thống tự động tải cấu hình khu vực, lịch sử chấm 5S &amp; ảnh minh chứng mới nhất từ Cloud.
               </p>
             </div>
 
@@ -120,16 +199,15 @@ export function SopGuideView({ onNavigate }: SopGuideViewProps) {
                 <span className="text-xs font-mono font-bold text-teal-800">
                   1. CHỌN KHU VỰC KIỂM TRA (BHVS 002/1!C6)
                 </span>
-                <ArrowUpRight className="w-4 h-4 text-teal-700 group-hover:translate-x-0.5 transition-transform" />
+                <ArrowUpRight className="w-4 h-4 text-teal-700 group-hover:translate-x-0.5 transition-transform shrink-0" />
               </div>
               <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
-                Chọn Khu vực cần theo dõi tại ô C6. Hệ thống tự động tải danh mục hạng mục &amp; dữ liệu đã lưu từ{' '}
-                <strong>LƯU TRỮ 5S</strong>.
+                Chọn Khu vực cần theo dõi tại ô <span className="font-mono font-semibold">C6</span>. Nhân sự thực hiện 5S thao tác trong các khu vực được phân công; Quản trị viên &amp; Giám sát thao tác và ký xác nhận nhân sự (<span className="font-mono">G2:L4</span>) trên mọi khu vực.
               </p>
             </button>
 
             <div className="text-xs font-medium text-slate-500 py-1">
-              ▼ Chọn phương thức chấm 5S ▼
+              ▼ Theo dõi trực quan &amp; Chấm điểm định kỳ ▼
             </div>
 
             {/* BRANCH A & B */}
@@ -143,13 +221,13 @@ export function SopGuideView({ onNavigate }: SopGuideViewProps) {
                   <span className="text-[11px] font-mono font-semibold text-teal-700">
                     Nhánh A · Biểu mẫu
                   </span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-teal-700" />
+                  <ArrowUpRight className="w-3.5 h-3.5 text-teal-700 shrink-0" />
                 </div>
                 <div className="text-sm font-bold text-slate-900 mt-1">
                   2A. Chấm trực tiếp trên BHVS 002/1
                 </div>
                 <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                  Đánh dấu ☑ vào vùng <span className="font-mono">D9:AD46</span> theo định kỳ (Hàng ngày; Hàng tuần vào T6; Hàng tháng vào ngày cuối tháng). Tỷ lệ tuân thủ &amp; trạng thái tự động tính ở cột <span className="font-mono">AE:AF</span>.
+                  Đánh dấu <span className="font-mono">☑</span> vào vùng <span className="font-mono">D9:AD46</span> theo định kỳ (Ngày; Tuần T6; Tháng cuối tháng). Tỷ lệ tuân thủ tự động tính ở <span className="font-mono">AE:AF</span>; hỗ trợ in phiếu A4 ngang.
                 </p>
               </button>
 
@@ -162,13 +240,13 @@ export function SopGuideView({ onNavigate }: SopGuideViewProps) {
                   <span className="text-[11px] font-mono font-semibold text-teal-700">
                     Nhánh B · Trực quan
                   </span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-teal-700" />
+                  <ArrowUpRight className="w-3.5 h-3.5 text-teal-700 shrink-0" />
                 </div>
                 <div className="text-sm font-bold text-slate-900 mt-1">
-                  2B. Chấm qua bảng điều khiển DASHBOARD
+                  2B. Kiểm tra tiến độ tại DASHBOARD
                 </div>
                 <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                  Mở trang <strong>DASHBOARD</strong>, lọc theo định kỳ và đánh dấu hoàn thành. Dùng nút chức năng để thêm khu vực, thêm hạng mục hoặc tìm nhanh.
+                  Lọc biểu đồ theo định kỳ hoặc khu vực, xem tiến độ từng ngày và danh sách hạng mục dưới 90%, rồi nhấn <strong>Mở BHVS 002/1</strong> để chấm bổ sung kịp thời.
                 </p>
               </button>
             </div>
@@ -179,22 +257,39 @@ export function SopGuideView({ onNavigate }: SopGuideViewProps) {
             <div className="w-full max-w-xl rounded-lg bg-amber-50/80 border border-amber-300 px-5 py-4">
               <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
                 <Diamond className="w-4 h-4 fill-amber-200 text-amber-700 shrink-0" />
-                CẦN THÊM / SỬA HẠNG MỤC HOẶC NGƯỜI THỰC HIỆN?
+                PHÁT SINH CẬP NHẬT DANH MỤC HOẶC PHẢN ÁNH HIỆN TRƯỜNG?
               </div>
-              <p className="text-xs text-amber-900/80 mt-1">
-                Kiểm tra danh sách vị trí/thiết bị &amp; nhân sự phụ trách trước khi chốt minh chứng.
+              <p className="text-xs text-amber-900/80 mt-1.5 leading-relaxed">
+                Điều chỉnh danh mục khu vực/hạng mục (Quản trị viên) hoặc gửi phản ánh sự cố khẩn cấp đến Trưởng phòng (mọi tài khoản).
               </p>
 
-              <div className="mt-3 pt-3 border-t border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="mt-3 pt-3 border-t border-amber-200 flex flex-wrap items-center justify-between gap-2.5 text-xs">
                 <button
                   type="button"
                   onClick={() => onNavigate('data')}
-                  className="inline-flex items-center gap-1 font-semibold text-amber-900 underline underline-offset-2 hover:text-amber-700"
+                  className="inline-flex items-center gap-1 font-semibold text-amber-900 underline underline-offset-2 hover:text-amber-700 text-left"
                 >
-                  CÓ → Cập nhật danh mục tại DATA
-                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  Cập nhật DATA
+                  <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
                 </button>
-                <span className="text-slate-600">KHÔNG → Tiếp tục bước 3</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('feedback')}
+                  className="inline-flex items-center gap-1 font-semibold text-rose-800 underline underline-offset-2 hover:text-rose-700 text-left"
+                >
+                  <MessageSquareWarning className="w-3.5 h-3.5 shrink-0" />
+                  Gửi Phản ánh
+                  <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('proposal')}
+                  className="inline-flex items-center gap-1 font-semibold text-teal-800 underline underline-offset-2 hover:text-teal-700 text-left"
+                >
+                  <Lightbulb className="w-3.5 h-3.5 shrink-0" />
+                  Gửi Kiến nghị cải tiến
+                  <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
               </div>
             </div>
 
@@ -207,34 +302,88 @@ export function SopGuideView({ onNavigate }: SopGuideViewProps) {
               className="w-full max-w-xl text-left rounded-lg bg-teal-50/70 border border-teal-200 hover:border-teal-400 px-5 py-4 transition-colors group"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-mono font-bold text-teal-800">
-                  3. ĐÍNH KÈM ẢNH MINH CHỨNG 5S
+                <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-teal-800">
+                  <Camera className="w-3.5 h-3.5 shrink-0" />
+                  3. ĐÍNH KÈM ẢNH MINH CHỨNG 5S (3 THỂ LOẠI)
                 </span>
-                <ArrowUpRight className="w-4 h-4 text-teal-700" />
+                <ArrowUpRight className="w-4 h-4 text-teal-700 shrink-0" />
               </div>
               <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
-                Tải ảnh Trước 5S &amp; Sau 5S vào trang <strong>MINH CHỨNG 5S</strong> theo Khu vực để tự động hiển thị tại <span className="font-mono">BHVS 002/1!B48:AF54</span> kèm Người xác nhận.
+                Tại <strong>MINH CHỨNG 5S</strong>, tải ảnh Trước &amp; Sau 5S cho đủ 3 thể loại: <strong>(1) Tổng quan khu vực</strong>, <strong>(2) Thiết bị/Dụng cụ</strong> và <strong>(3) Cơ sở hạ tầng</strong>. Ảnh từ điện thoại hay máy tính được tự động lưu ngay và hiển thị tại <span className="font-mono">BHVS 002/1!B48:AF54</span>.
               </p>
             </button>
 
             <ArrowDown className="w-4 h-4 text-slate-400" />
 
-            {/* STEP 4 */}
-            <button
-              type="button"
-              onClick={() => onNavigate('archive')}
-              className="w-full max-w-xl text-left rounded-lg bg-teal-50/70 border border-teal-200 hover:border-teal-400 px-5 py-4 transition-colors group"
-            >
+            {/* STEP 4: SUPERVISOR / ADMIN ISOLATED REVIEW */}
+            <div className="w-full max-w-xl rounded-lg bg-indigo-50/70 border border-indigo-200 px-5 py-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-mono font-bold text-teal-800">
-                  4. ĐỐI CHIẾU KẾT QUẢ &amp; ĐỒNG BỘ
+                <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-indigo-900">
+                  <ShieldCheck className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+                  4. XÁC NHẬN TRƯỞNG LABO &amp; XỬ LÝ PHẢN ÁNH (QUẢN TRỊ / GIÁM SÁT)
                 </span>
-                <ArrowUpRight className="w-4 h-4 text-teal-700" />
               </div>
-              <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
-                Kiểm tra Tỷ lệ tuân thủ tại <span className="font-mono">BHVS 002/1!V2:Y4</span> (hoặc DASHBOARD) và đảm bảo trạng thái được lưu tại <strong>LƯU TRỮ 5S</strong>.
+              <p className="text-xs text-indigo-950/85 mt-1.5 leading-relaxed">
+                Tài khoản <strong>Quản trị viên</strong> và <strong>Giám sát</strong> nhập <em>Xác nhận của Trưởng Labo &amp; Ghi chú đánh giá</em> ở cuối trang <strong>MINH CHỨNG 5S</strong>, đồng thời theo dõi/cập nhật kết quả xử lý tại <strong>PHẢN ÁNH 5S</strong> (nội dung này được ẩn bảo mật với các vai trò còn lại).
               </p>
-            </button>
+              <div className="mt-2.5 flex flex-wrap gap-4 text-xs">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('evidence')}
+                  className="inline-flex items-center gap-1 font-semibold text-indigo-800 hover:text-indigo-950 underline underline-offset-2"
+                >
+                  Mở Minh chứng 5S
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+                {canViewFeedback && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('feedback')}
+                    className="inline-flex items-center gap-1 font-semibold text-indigo-800 hover:text-indigo-950 underline underline-offset-2"
+                  >
+                    Xem danh sách Phản ánh
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <ArrowDown className="w-4 h-4 text-slate-400" />
+
+            {/* STEP 5: ARCHIVE & SHEETS */}
+            <div className="w-full max-w-xl grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => onNavigate('archive')}
+                className="text-left rounded-lg bg-teal-50/70 border border-teal-200 hover:border-teal-400 px-4 py-3.5 transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono font-bold text-teal-800">
+                    5A. LƯU TRỮ 5S &amp; CLOUD
+                  </span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                </div>
+                <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
+                  Kiểm tra đồng bộ Cloud thời gian thực, chốt bản sao lưu đám mây, xuất JSON hoặc tạo liên kết chia sẻ <strong>5S_OAD</strong>.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('sheets')}
+                className="text-left rounded-lg bg-teal-50/70 border border-teal-200 hover:border-teal-400 px-4 py-3.5 transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono font-bold text-teal-800">
+                    5B. ĐỒNG BỘ GOOGLE SHEETS
+                  </span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                </div>
+                <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
+                  Quản trị viên kết nối tài khoản Google để đẩy hoặc tải dữ liệu hai chiều với bảng tính chuẩn <span className="font-mono">BHVS 002/1</span>.
+                </p>
+              </button>
+            </div>
 
             <ArrowDown className="w-4 h-4 text-slate-400" />
 
@@ -244,32 +393,94 @@ export function SopGuideView({ onNavigate }: SopGuideViewProps) {
                 <Square className="w-3 h-3 fill-current" />
                 KẾT THÚC QUY TRÌNH
               </div>
-              <p className="text-sm mt-1">Hoàn tất chu kỳ theo dõi 5S và sẵn sàng báo cáo.</p>
+              <p className="text-sm mt-1">
+                Hoàn tất chu kỳ theo dõi 5S — dữ liệu đã được đồng bộ, kiểm soát quyền và sẵn sàng báo cáo.
+              </p>
             </div>
           </div>
         </section>
 
-        {/* Right Column: Legend, Sheet Roles & Operational Rules */}
+        {/* Right Column: Modules, RBAC Summary & Operational Notes */}
         <div className="xl:col-span-5 space-y-6">
-          {/* Sheet Roles Summary */}
+          {/* App Modules Directory */}
           <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70">
-              <h2 className="text-sm font-bold text-slate-900">Tóm tắt vai trò các trang tính</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                Cấu trúc các phân hệ trong ứng dụng
+              </h2>
             </div>
             <div className="divide-y divide-slate-100">
-              {SHEET_ROLES.map((row) => (
-                <button
-                  key={row.code}
-                  type="button"
-                  onClick={() => onNavigate(row.tab)}
-                  className="w-full text-left px-5 py-3.5 hover:bg-slate-50 transition-colors flex items-start justify-between gap-3"
-                >
-                  <div>
-                    <div className="font-mono text-xs font-bold text-teal-800">{row.code}</div>
-                    <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{row.desc}</p>
+              {APP_MODULES.map((row) => {
+                const lockedForUser = Boolean(row.adminOnly && !isAdmin);
+                if (lockedForUser) {
+                  return (
+                    <div
+                      key={row.code}
+                      className="px-5 py-3.5 bg-slate-50/40 flex items-start justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-slate-700">
+                            {row.code}
+                          </span>
+                          <span className="text-xs font-semibold text-slate-600">
+                            · {row.label}
+                          </span>
+                          <span className="text-[11px] font-medium text-amber-800">
+                            (Chỉ Quản trị viên)
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{row.desc}</p>
+                      </div>
+                      <Lock className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                    </div>
+                  );
+                }
+
+                return (
+                  <button
+                    key={row.code}
+                    type="button"
+                    onClick={() => onNavigate(row.tab)}
+                    className="w-full text-left px-5 py-3.5 hover:bg-slate-50 transition-colors flex items-start justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-xs font-bold text-teal-800">
+                          {row.code}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-700">
+                          · {row.label}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{row.desc}</p>
+                    </div>
+                    <ArrowUpRight className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 4 RBAC Roles Matrix */}
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center gap-2">
+              <Users className="w-4 h-4 text-teal-700" />
+              <h2 className="text-sm font-bold text-slate-900">
+                Phân quyền 4 vai trò trên hệ thống
+              </h2>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {RBAC_ROLES.map((item) => (
+                <div key={item.role} className="px-5 py-3.5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-xs font-bold text-slate-900">{item.role}</h3>
+                    <span className="font-mono text-[11px] font-semibold text-teal-800">
+                      {item.scope}
+                    </span>
                   </div>
-                  <ArrowUpRight className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                </button>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">{item.summary}</p>
+                </div>
               ))}
             </div>
           </section>
@@ -278,12 +489,13 @@ export function SopGuideView({ onNavigate }: SopGuideViewProps) {
           <div className="bg-teal-50/60 border border-teal-200 rounded-xl p-4 flex items-start gap-3">
             <Info className="w-4 h-4 text-teal-800 shrink-0 mt-0.5" />
             <p className="text-xs text-teal-950 leading-relaxed">
-              <strong>Mẹo nhanh:</strong> Luôn chọn đúng Khu vực tại{' '}
-              <span className="font-mono">BHVS 002/1!C6</span> trước khi chấm để tránh nhầm lẫn dữ liệu giữa các khu vực.
+              <strong>Mẹo nhanh:</strong> Khi chụp ảnh minh chứng bằng điện thoại tại{' '}
+              <strong>MINH CHỨNG 5S</strong>, hệ thống tự động nén và lưu ngay sau khi chọn ảnh mà không cần cuộn xuống cuối trang; bạn có thể chuyển sang{' '}
+              <strong>BHVS 002/1</strong> để kiểm tra ảnh hiển thị ngay lập tức.
             </p>
           </div>
 
-          {/* 4 Operational Notes */}
+          {/* Operational Notes */}
           <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-slate-600" />
@@ -307,19 +519,23 @@ export function SopGuideView({ onNavigate }: SopGuideViewProps) {
             <h2 className="text-xs font-bold text-slate-900 mb-3">Chú giải ký hiệu sơ đồ</h2>
             <dl className="space-y-2 text-xs text-slate-600">
               <div className="flex items-center gap-3">
-                <dt className="font-mono font-semibold text-slate-900 w-20 shrink-0">▶ / ■</dt>
+                <dt className="font-mono font-semibold text-slate-900 w-24 shrink-0">▶ / ■</dt>
                 <dd>Điểm Bắt đầu / Kết thúc quy trình</dd>
               </div>
               <div className="flex items-center gap-3">
-                <dt className="font-mono font-semibold text-teal-800 w-20 shrink-0">▭ Khối xanh</dt>
+                <dt className="font-mono font-semibold text-teal-800 w-24 shrink-0">▭ Khối xanh</dt>
                 <dd>Bước thao tác chính hoặc biểu mẫu nhập liệu</dd>
               </div>
               <div className="flex items-center gap-3">
-                <dt className="font-mono font-semibold text-amber-800 w-20 shrink-0">◆ Khối vàng</dt>
-                <dd>Điểm kiểm tra điều kiện rẽ nhánh</dd>
+                <dt className="font-mono font-semibold text-amber-800 w-24 shrink-0">◆ Khối vàng</dt>
+                <dd>Điểm rẽ nhánh cập nhật danh mục hoặc phản ánh sự cố</dd>
               </div>
               <div className="flex items-center gap-3">
-                <dt className="inline-flex items-center gap-1 font-mono font-semibold text-teal-800 w-20 shrink-0">
+                <dt className="font-mono font-semibold text-indigo-800 w-24 shrink-0">▭ Khối tím</dt>
+                <dd>Bước đánh giá &amp; xử lý bảo mật chỉ dành cho Quản trị / Giám sát</dd>
+              </div>
+              <div className="flex items-center gap-3">
+                <dt className="inline-flex items-center gap-1 font-mono font-semibold text-teal-800 w-24 shrink-0">
                   <CheckSquare className="w-3.5 h-3.5" /> / —
                 </dt>
                 <dd>Hoàn tất 5S / Ngày không áp dụng theo định kỳ</dd>

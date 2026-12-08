@@ -235,6 +235,23 @@ export function canCreateFeedback(roleOrRoles: RoleInput): boolean {
 }
 
 /**
+ * Only Administrators and Supervisors (Giám sát) can view all submitted
+ * team proposals (Kiến nghị) and update review statuses or notes.
+ */
+export function canAccessProposals(roleOrRoles: RoleInput): boolean {
+  const list = toRoleList(roleOrRoles);
+  return list.includes('admin') || list.includes('supervisor');
+}
+
+/**
+ * Every active authorized account (Admin, Supervisor, Auditor, Viewer)
+ * can submit a new 5S proposal (Kiến nghị) and email it to the Department Head.
+ */
+export function canCreateProposal(roleOrRoles: RoleInput): boolean {
+  return toRoleList(roleOrRoles).length > 0;
+}
+
+/**
  * Admins and Supervisors (Giám sát) may operate on any 5S sheet;
  * Auditors (Nhân sự thực hiện 5S) without admin/supervisor may ONLY operate
  * on areas explicitly included in their assignedAreaIds; viewers are read-only.

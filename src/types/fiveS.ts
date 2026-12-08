@@ -8,6 +8,7 @@ export type TabId =
   | 'data'
   | 'evidence'
   | 'feedback'
+  | 'proposal'
   | 'archive'
   | 'sheets'
   | 'access'

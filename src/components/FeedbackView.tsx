@@ -1402,7 +1402,7 @@ export function FeedbackView({
                     htmlFor="fb-notify-email"
                     className="block text-xs font-semibold text-slate-700 mb-1"
                   >
-                    Email Trưởng phòng nhận nội dung phản ánh (Google hoặc Công ty)
+                    Gửi đến Trưởng phòng
                   </label>
                   <input
                     id="fb-notify-email"
@@ -1414,9 +1414,7 @@ export function FeedbackView({
                     className="w-full px-3 py-2 font-mono text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                   />
                   <p className="mt-1 text-[11px] text-slate-500">
-                    Sau khi lưu, hệ thống sẽ tạo sẵn nội dung email gửi đến địa chỉ này (hỗ trợ cả
-                    Gmail và email công ty như <span className="font-mono">vutha@case-smq.vn</span>
-                    ).
+                    Sau khi lưu, hệ thống sẽ tạo sẵn nội dung email gửi đến địa chỉ này.
                   </p>
                 </div>
 

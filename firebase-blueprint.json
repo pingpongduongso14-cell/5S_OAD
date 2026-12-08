@@ -644,6 +644,158 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "FiveSProposal": {
+      "title": "FiveSProposal",
+      "description": "A 5S proposal (Kiến nghị) covering proposed area reassignment, process improvement, technical/operational solutions, expected benefits, optional images, and Department Head notification email.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Short summary title of the 5S proposal.",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "category": {
+          "type": "string",
+          "enum": ["area_change", "process_improvement", "solution_proposal", "other"],
+          "description": "Primary proposal category."
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["normal", "high", "urgent"],
+          "description": "Priority level of the proposal."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["submitted", "reviewing", "approved", "implemented", "rejected"],
+          "description": "Review/implementation status of the proposal."
+        },
+        "areaId": {
+          "type": "string",
+          "description": "Identifier of the primary related 5S area.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "areaCode": {
+          "type": "string",
+          "description": "Area code (e.g. KV-01).",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "areaName": {
+          "type": "string",
+          "description": "Area display name.",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "proposedAreaChange": {
+          "type": "string",
+          "description": "Proposed change to responsible area / assignment scope.",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "processImprovement": {
+          "type": "string",
+          "description": "Proposed improvement to execution process.",
+          "minLength": 0,
+          "maxLength": 1500
+        },
+        "proposedSolution": {
+          "type": "string",
+          "description": "Proposed technical or operational solution.",
+          "minLength": 0,
+          "maxLength": 1500
+        },
+        "expectedBenefit": {
+          "type": "string",
+          "description": "Expected benefit or justification.",
+          "minLength": 0,
+          "maxLength": 800
+        },
+        "reviewNote": {
+          "type": "string",
+          "description": "Review comments from Admin / Supervisor / Department Head.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "recipientEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Department Head Google or company email address notified for this proposal.",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200000
+          },
+          "description": "Up to 3 compressed illustration photos (each <= 200,000 chars)."
+        },
+        "submittedAt": {
+          "type": "string",
+          "description": "Local submission date-time string (YYYY-MM-DDTHH:mm).",
+          "minLength": 10,
+          "maxLength": 32,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$"
+        },
+        "proposerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the proposer (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "proposerName": {
+          "type": "string",
+          "description": "Display name of the proposer (non-PII, immutable).",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the last editor.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the proposal was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "title",
+        "category",
+        "priority",
+        "status",
+        "areaId",
+        "areaCode",
+        "areaName",
+        "proposedAreaChange",
+        "processImprovement",
+        "proposedSolution",
+        "expectedBenefit",
+        "reviewNote",
+        "recipientEmail",
+        "images",
+        "submittedAt",
+        "proposerId",
+        "proposerName",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -686,6 +838,10 @@
     "/fiveSSettings/{settingId}": {
       "schema": { "$ref": "#/entities/FeedbackEmailSettings" },
       "description": "Shared 5S feedback notification settings (document ID 'feedbackEmail'); readable via single-doc get by active authorized users, writable strictly by active Admins and Supervisors."
+    },
+    "/fiveSProposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/FiveSProposal" },
+      "description": "5S improvement proposals (Kiến nghị) covering area reassignment, process improvement, and solutions; creatable by any active authorized user, readable by Admins/Supervisors or the owning proposer, and reviewable/updatable by Admins and Supervisors."
     }
   }
 }

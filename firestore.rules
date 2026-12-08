@@ -516,6 +516,101 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidFiveSProposal(data) {
+      return data is map
+        && data.keys().hasAll([
+          'title',
+          'category',
+          'priority',
+          'status',
+          'areaId',
+          'areaCode',
+          'areaName',
+          'proposedAreaChange',
+          'processImprovement',
+          'proposedSolution',
+          'expectedBenefit',
+          'reviewNote',
+          'recipientEmail',
+          'images',
+          'submittedAt',
+          'proposerId',
+          'proposerName',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'category',
+          'priority',
+          'status',
+          'areaId',
+          'areaCode',
+          'areaName',
+          'proposedAreaChange',
+          'processImprovement',
+          'proposedSolution',
+          'expectedBenefit',
+          'reviewNote',
+          'recipientEmail',
+          'images',
+          'submittedAt',
+          'proposerId',
+          'proposerName',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 150
+        && data.category is string
+        && data.category in ['area_change', 'process_improvement', 'solution_proposal', 'other']
+        && data.priority is string
+        && data.priority in ['normal', 'high', 'urgent']
+        && data.status is string
+        && data.status in ['submitted', 'reviewing', 'approved', 'implemented', 'rejected']
+        && isValidId(data.areaId)
+        && data.areaCode is string
+        && data.areaCode.size() >= 1
+        && data.areaCode.size() <= 30
+        && data.areaName is string
+        && data.areaName.size() >= 1
+        && data.areaName.size() <= 150
+        && data.proposedAreaChange is string
+        && data.proposedAreaChange.size() <= 300
+        && data.processImprovement is string
+        && data.processImprovement.size() <= 1500
+        && data.proposedSolution is string
+        && data.proposedSolution.size() <= 1500
+        && data.expectedBenefit is string
+        && data.expectedBenefit.size() <= 800
+        && (data.proposedAreaChange.size() > 0
+            || data.processImprovement.size() > 0
+            || data.proposedSolution.size() > 0
+            || data.expectedBenefit.size() > 0)
+        && (data.category != 'area_change' || data.proposedAreaChange.size() > 0)
+        && (data.category != 'process_improvement' || data.processImprovement.size() > 0)
+        && (data.category != 'solution_proposal' || data.proposedSolution.size() > 0)
+        && data.reviewNote is string
+        && data.reviewNote.size() <= 500
+        && isValidEmail(data.recipientEmail)
+        && isValidFeedbackImages(data.images)
+        && data.submittedAt is string
+        && data.submittedAt.size() >= 10
+        && data.submittedAt.size() <= 32
+        && data.submittedAt.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$')
+        && isValidId(data.proposerId)
+        && data.proposerName is string
+        && data.proposerName.size() >= 1
+        && data.proposerName.size() <= 100
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection: /authorizedUsers/{emailKey}
     // Contains user PII (email). Strictly isolated to own record or admins.
@@ -990,6 +1085,102 @@ service cloud.firestore {
         ]);
 
       allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /fiveSProposals/{proposalId}
+    // 5S improvement proposals (Kiến nghị) covering area reassignment,
+    // process improvements, and solutions. Any active authorized user can
+    // submit a new proposal (forced to status 'submitted' and empty reviewNote
+    // for non-Admin/Supervisor) and read their own proposals. Admins and
+    // Supervisors can read, review, update statuses, and manage all proposals.
+    // -------------------------------------------------------------------------
+    match /fiveSProposals/{proposalId} {
+      allow get: if isVerifiedUser()
+        && isValidId(proposalId)
+        && (
+          isAdminOrSupervisor()
+          || (isActiveAuthorizedUser() && existing().proposerId == request.auth.uid)
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          isAdminOrSupervisor()
+          || (isActiveAuthorizedUser() && resource.data.proposerId == request.auth.uid)
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(proposalId)
+        && isValidFiveSProposal(incoming())
+        && incoming().proposerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdminOrSupervisor()
+          || (
+            isActiveAuthorizedUser()
+            && incoming().status == 'submitted'
+            && incoming().reviewNote == ''
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(proposalId)
+        && isValidFiveSProposal(incoming())
+        && incoming().proposerId == existing().proposerId
+        && incoming().proposerName == existing().proposerName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'category',
+            'priority',
+            'status',
+            'areaId',
+            'areaCode',
+            'areaName',
+            'proposedAreaChange',
+            'processImprovement',
+            'proposedSolution',
+            'expectedBenefit',
+            'reviewNote',
+            'recipientEmail',
+            'images',
+            'submittedAt',
+            'updatedBy',
+            'updatedAt'
+          ]))
+          ||
+          (isSupervisor()
+            && !(existing().status in ['implemented', 'rejected'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'category',
+              'priority',
+              'status',
+              'areaId',
+              'areaCode',
+              'areaName',
+              'proposedAreaChange',
+              'processImprovement',
+              'proposedSolution',
+              'expectedBenefit',
+              'reviewNote',
+              'recipientEmail',
+              'images',
+              'submittedAt',
+              'updatedBy',
+              'updatedAt'
+            ]))
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(proposalId)
+        && (
+          isAdmin()
+          || (isSupervisor() && existing().proposerId == request.auth.uid)
+        );
     }
   }
 }

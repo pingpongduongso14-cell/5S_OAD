@@ -6,6 +6,7 @@ import {
   FileJson,
   FileSpreadsheet,
   LayoutDashboard,
+  Lightbulb,
   LogOut,
   MessageSquareWarning,
   ShieldCheck,
@@ -15,7 +16,9 @@ import type { ComponentType } from 'react';
 import type { TabId } from '../types/fiveS';
 import {
   canAccessFeedback,
+  canAccessProposals,
   canCreateFeedback,
+  canCreateProposal,
   canManageAccess,
   formatRolesLabel,
   type UserRole,
@@ -35,6 +38,7 @@ interface SidebarProps {
   userRoles: UserRole[];
   pendingRequestCount: number;
   openFeedbackCount: number;
+  pendingProposalCount: number;
   onSignOut: () => void;
 }
 
@@ -45,6 +49,7 @@ const NAV_ITEMS: Array<{
   icon: ComponentType<{ className?: string }>;
   adminOnly?: boolean;
   feedbackCreateRequired?: boolean;
+  proposalCreateRequired?: boolean;
 }> = [
   { id: 'dashboard', label: 'Bảng điều khiển', sheetCode: 'DASHBOARD', icon: LayoutDashboard },
   { id: 'bhvs', label: 'Phiếu theo dõi 5S', sheetCode: 'BHVS 002/1', icon: ClipboardCheck },
@@ -56,6 +61,13 @@ const NAV_ITEMS: Array<{
     sheetCode: 'PHẢN ÁNH 5S',
     icon: MessageSquareWarning,
     feedbackCreateRequired: true,
+  },
+  {
+    id: 'proposal',
+    label: 'Kiến nghị',
+    sheetCode: 'KIẾN NGHỊ 5S',
+    icon: Lightbulb,
+    proposalCreateRequired: true,
   },
   { id: 'archive', label: 'Sao lưu & Xuất bản', sheetCode: 'LƯU TRỮ 5S', icon: FileJson },
   { id: 'sheets', label: 'Google Sheets', sheetCode: 'GOOGLE SHEETS', icon: FileSpreadsheet },
@@ -83,14 +95,20 @@ export function Sidebar({
   userRoles,
   pendingRequestCount,
   openFeedbackCount,
+  pendingProposalCount,
   onSignOut,
 }: SidebarProps) {
   const isAdmin = canManageAccess(userRoles);
   const canViewFeedback = canAccessFeedback(userRoles);
   const canSubmitFeedback = canCreateFeedback(userRoles);
+  const canManageProposals = canAccessProposals(userRoles);
+  const canSubmitProposal = canCreateProposal(userRoles);
   const rolesDisplay = formatRolesLabel(userRoles, 'short');
   const visibleItems = NAV_ITEMS.filter(
-    (item) => (!item.adminOnly || isAdmin) && (!item.feedbackCreateRequired || canSubmitFeedback),
+    (item) =>
+      (!item.adminOnly || isAdmin) &&
+      (!item.feedbackCreateRequired || canSubmitFeedback) &&
+      (!item.proposalCreateRequired || canSubmitProposal),
   );
 
   const handleNav = (id: TabId) => {
@@ -146,6 +164,11 @@ export function Sidebar({
                   {item.id === 'feedback' && canViewFeedback && openFeedbackCount > 0 && (
                     <span className="font-mono text-[11px] font-bold text-rose-700 tabular-nums shrink-0">
                       {openFeedbackCount}
+                    </span>
+                  )}
+                  {item.id === 'proposal' && canManageProposals && pendingProposalCount > 0 && (
+                    <span className="font-mono text-[11px] font-bold text-sky-700 tabular-nums shrink-0">
+                      {pendingProposalCount}
                     </span>
                   )}
                 </span>

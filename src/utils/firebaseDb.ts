@@ -15,6 +15,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   type DocumentData,
   type Firestore,
@@ -88,6 +89,22 @@ import {
   type FeedbackSeverity,
   type FeedbackStatus,
 } from './feedbackLogic';
+import {
+  MAX_PROPOSAL_AREA_TEXT_LENGTH,
+  MAX_PROPOSAL_BENEFIT_LENGTH,
+  MAX_PROPOSAL_EMAIL_LENGTH,
+  MAX_PROPOSAL_REVIEW_NOTE_LENGTH,
+  MAX_PROPOSAL_TEXT_LENGTH,
+  MAX_PROPOSAL_TITLE_LENGTH,
+  isValidProposalCategory,
+  isValidProposalPriority,
+  isValidProposalStatus,
+  type ProposalCategory,
+  type ProposalInput,
+  type ProposalPriority,
+  type ProposalRecord,
+  type ProposalStatus,
+} from './proposalLogic';
 
 function createMobileSafeFirestore(): Firestore {
   try {
@@ -1239,5 +1256,149 @@ export async function saveFeedbackEmailSettings(
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
+
+// ---------------------------------------------------------------------------
+// 5S Improvement Proposals (Kiến nghị) — All active users create & read own;
+// Admin & Supervisor read and review all proposals
+// ---------------------------------------------------------------------------
+
+function sanitizeProposalCategory(val: unknown): ProposalCategory {
+  return isValidProposalCategory(val) ? val : 'process_improvement';
+}
+
+function sanitizeProposalPriority(val: unknown): ProposalPriority {
+  return isValidProposalPriority(val) ? val : 'normal';
+}
+
+function sanitizeProposalStatus(val: unknown): ProposalStatus {
+  return isValidProposalStatus(val) ? val : 'submitted';
+}
+
+function mapProposalRecord(id: string, data: DocumentData): ProposalRecord {
+  return {
+    id,
+    title: String(data.title ?? ''),
+    category: sanitizeProposalCategory(data.category),
+    priority: sanitizeProposalPriority(data.priority),
+    status: sanitizeProposalStatus(data.status),
+    areaId: String(data.areaId ?? ''),
+    areaCode: String(data.areaCode ?? ''),
+    areaName: String(data.areaName ?? ''),
+    proposedAreaChange: String(data.proposedAreaChange ?? ''),
+    processImprovement: String(data.processImprovement ?? ''),
+    proposedSolution: String(data.proposedSolution ?? ''),
+    expectedBenefit: String(data.expectedBenefit ?? ''),
+    reviewNote: String(data.reviewNote ?? ''),
+    recipientEmail: String(data.recipientEmail ?? ''),
+    images: sanitizeFeedbackImages(data.images),
+    submittedAt: String(data.submittedAt ?? ''),
+    proposerId: String(data.proposerId ?? ''),
+    proposerName: String(data.proposerName ?? 'Nhân sự 5S'),
+    updatedBy: String(data.updatedBy ?? ''),
+    createdAt: formatTimestamp(data.createdAt),
+    updatedAt: formatTimestamp(data.updatedAt),
+  };
+}
+
+function buildSanitizedProposalMutableFields(input: ProposalInput, uid: string) {
+  return {
+    title: input.title.trim().slice(0, MAX_PROPOSAL_TITLE_LENGTH),
+    category: sanitizeProposalCategory(input.category),
+    priority: sanitizeProposalPriority(input.priority),
+    status: sanitizeProposalStatus(input.status),
+    areaId: sanitizeDocId(input.areaId, 'area'),
+    areaCode: input.areaCode.trim().slice(0, MAX_AREA_CODE_LENGTH),
+    areaName: input.areaName.trim().slice(0, MAX_AREA_NAME_LENGTH),
+    proposedAreaChange: input.proposedAreaChange.trim().slice(0, MAX_PROPOSAL_AREA_TEXT_LENGTH),
+    processImprovement: input.processImprovement.trim().slice(0, MAX_PROPOSAL_TEXT_LENGTH),
+    proposedSolution: input.proposedSolution.trim().slice(0, MAX_PROPOSAL_TEXT_LENGTH),
+    expectedBenefit: input.expectedBenefit.trim().slice(0, MAX_PROPOSAL_BENEFIT_LENGTH),
+    reviewNote: input.reviewNote.trim().slice(0, MAX_PROPOSAL_REVIEW_NOTE_LENGTH),
+    recipientEmail: input.recipientEmail.trim().toLowerCase().slice(0, MAX_PROPOSAL_EMAIL_LENGTH),
+    images: sanitizeFeedbackImages(input.images),
+    submittedAt: input.submittedAt.trim().slice(0, 32),
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export function subscribeProposalRecords(
+  onData: (records: ProposalRecord[]) => void,
+  onError: (err: Error) => void,
+  includeAll: boolean,
+  uid: string,
+  maxCount = 100,
+): () => void {
+  const path = 'fiveSProposals';
+  const q = includeAll
+    ? query(collection(db, 'fiveSProposals'), orderBy('updatedAt', 'desc'), limit(maxCount))
+    : query(collection(db, 'fiveSProposals'), where('proposerId', '==', uid), limit(maxCount));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((item) => mapProposalRecord(item.id, item.data()));
+      if (!includeAll) {
+        list.sort((a, b) => (b.updatedAt ?? b.submittedAt).localeCompare(a.updatedAt ?? a.submittedAt));
+      }
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    },
+  );
+}
+
+export async function createProposalRecord(
+  input: ProposalInput,
+  uid: string,
+  proposerName: string,
+): Promise<string> {
+  const proposalId = `prop_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const path = `fiveSProposals/${proposalId}`;
+  const mutable = buildSanitizedProposalMutableFields(input, uid);
+  const safeProposerName = (proposerName.trim() || 'Nhân sự 5S').slice(0, 100);
+  try {
+    await setDoc(doc(db, 'fiveSProposals', proposalId), {
+      ...mutable,
+      proposerId: uid,
+      proposerName: safeProposerName,
+      createdAt: serverTimestamp(),
+    });
+    return proposalId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateProposalRecord(
+  proposalId: string,
+  input: ProposalInput,
+  uid: string,
+): Promise<void> {
+  const safeId = sanitizeDocId(proposalId, 'prop');
+  const path = `fiveSProposals/${safeId}`;
+  const mutable = buildSanitizedProposalMutableFields(input, uid);
+  try {
+    await updateDoc(doc(db, 'fiveSProposals', safeId), mutable);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteProposalRecord(proposalId: string): Promise<void> {
+  const safeId = sanitizeDocId(proposalId, 'prop');
+  const path = `fiveSProposals/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'fiveSProposals', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 
 

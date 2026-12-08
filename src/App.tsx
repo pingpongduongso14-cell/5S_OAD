@@ -12,6 +12,7 @@ import { FeedbackView } from './components/FeedbackView';
 import { GoogleSheetsView } from './components/GoogleSheetsView';
 import { LoginGate } from './components/LoginGate';
 import { AreaModal, ItemModal } from './components/Modals';
+import { ProposalView } from './components/ProposalView';
 import { Sidebar } from './components/Sidebar';
 import { SopGuideView } from './components/SopGuideView';
 import { DEFAULT_MONTH_KEY, DEFAULT_SELECTED_DAY } from './data/seedData';
@@ -35,12 +36,14 @@ import {
   createCloudBackupSnapshot,
   createFeedbackRecord,
   createOrUpdateAuthorizedUser,
+  createProposalRecord,
   deleteAccessRequestRecord,
   deleteAuthorizedUserRecord,
   deleteCloudAreaAndItems,
   deleteCloudBackupSnapshot,
   deleteCloudItem,
   deleteFeedbackRecord,
+  deleteProposalRecord,
   ensureBootstrappedAdminRecord,
   fetchCloudBackups,
   fetchEvidencePhotosOnce,
@@ -58,8 +61,10 @@ import {
   subscribeFeedbackRecords,
   subscribeOwnAccessRequest,
   subscribeOwnAuthorization,
+  subscribeProposalRecords,
   updateAuthorizedUserFields,
   updateFeedbackRecord,
+  updateProposalRecord,
   upsertCloudArea,
   upsertCloudEvidencePhotos,
   upsertCloudEvidenceReview,
@@ -78,6 +83,7 @@ import {
   type FeedbackInput,
   type FeedbackRecord,
 } from './utils/feedbackLogic';
+import type { ProposalInput, ProposalRecord } from './utils/proposalLogic';
 import {
   computeSystemCompliance,
   createStorageKey,
@@ -104,7 +110,9 @@ import {
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   canAccessFeedback,
+  canAccessProposals,
   canCreateFeedback,
+  canCreateProposal,
   canEditFiveS,
   canEvaluateEvidence,
   canManageAccess,
@@ -142,6 +150,7 @@ const TAB_TITLES: Record<TabId, { sheet: string; title: string }> = {
   data: { sheet: 'DATA', title: 'Danh mục dữ liệu' },
   evidence: { sheet: 'MINH CHỨNG 5S', title: 'Ảnh minh chứng 5S' },
   feedback: { sheet: 'PHẢN ÁNH 5S', title: 'Phản ánh' },
+  proposal: { sheet: 'KIẾN NGHỊ 5S', title: 'Kiến nghị' },
   archive: { sheet: 'LƯU TRỮ 5S', title: 'Sao lưu & Xuất bản' },
   sheets: { sheet: 'GOOGLE SHEETS', title: 'Đồng bộ Google Sheets' },
   access: { sheet: 'PHÂN QUYỀN', title: 'Phân quyền đăng nhập' },
@@ -287,6 +296,60 @@ const PREVIEW_FEEDBACK_SEED: FeedbackRecord[] = [
   },
 ];
 
+const PREVIEW_PROPOSAL_SEED: ProposalRecord[] = [
+  {
+    id: 'prop-preview-1',
+    title: 'Đề xuất bàn giao khu vực tủ dung môi KV-03 sang nhóm Lab Hóa phụ trách',
+    category: 'area_change',
+    priority: 'high',
+    status: 'reviewing',
+    areaId: 'area-qc-lab',
+    areaCode: 'KV-03',
+    areaName: 'Phòng Kiểm nghiệm QC',
+    proposedAreaChange:
+      'Chuyển phân công kiểm tra hàng ngày khu vực tủ dung môi số 2 sang nhóm Lab Hóa do tần suất sử dụng dung môi trực tiếp cao.',
+    processImprovement:
+      'Gộp checklist kiểm tra nhãn hạn dùng dung môi vào phiếu BHVS 002/1 đầu ca.',
+    proposedSolution:
+      'Bổ sung tem màu xanh cho nhóm hóa chất kiểm nghiệm định kỳ và vạch kẻ định vị khay.',
+    expectedBenefit: 'Rõ trách nhiệm khu vực phụ trách, giảm chồng chéo khi bàn giao ca.',
+    reviewNote: 'Đang lấy ý kiến trưởng nhóm Lab Hóa trước khi trình Trưởng phòng phê duyệt.',
+    recipientEmail: 'vutha@case-smq.vn',
+    images: [],
+    submittedAt: '2026-12-07T10:30',
+    proposerId: 'preview-auditor',
+    proposerName: 'Nguyễn Minh Tuấn',
+    updatedBy: 'preview-supervisor',
+    createdAt: '2026-12-07T10:30:00.000Z',
+    updatedAt: '2026-12-07T14:00:00.000Z',
+  },
+  {
+    id: 'prop-preview-2',
+    title: 'Cải tiến quy trình vệ sinh bàn chuẩn bị mẫu và trang bị mã QR định vị dụng cụ',
+    category: 'process_improvement',
+    priority: 'normal',
+    status: 'submitted',
+    areaId: 'area-line-a',
+    areaCode: 'KV-01',
+    areaName: 'Dây chuyền Lắp ráp A',
+    proposedAreaChange: '',
+    processImprovement:
+      'Chuẩn hóa thời gian 5 phút cuối mỗi ca cho việc lau dọn, đối chiếu khay dụng cụ và chụp ảnh Sau 5S cố định góc.',
+    proposedSolution:
+      'In bảng sơ đồ bóng dụng cụ chống thấm nước và dán mã QR hướng dẫn pha dung dịch sát khuẩn chuẩn.',
+    expectedBenefit: 'Giảm 30% thời gian sắp xếp lại bàn mẫu trước ca kế tiếp.',
+    reviewNote: '',
+    recipientEmail: 'vutha@case-smq.vn',
+    images: [],
+    submittedAt: '2026-12-08T08:15',
+    proposerId: 'preview-supervisor',
+    proposerName: 'Lê Hoàng Nam',
+    updatedBy: 'preview-supervisor',
+    createdAt: '2026-12-08T08:15:00.000Z',
+    updatedAt: '2026-12-08T08:15:00.000Z',
+  },
+];
+
 function isAutostartPreview(): boolean {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).get('autostart') === '1';
@@ -365,6 +428,18 @@ function FiveSWorkspace() {
   const [feedbackEmailSettings, setFeedbackEmailSettings] = useState<FeedbackEmailSettings>(
     () => DEFAULT_FEEDBACK_EMAIL_SETTINGS,
   );
+
+  // 5S Improvement Proposals (Kiến nghị)
+  const [proposalRecords, setProposalRecords] = useState<ProposalRecord[]>(() => {
+    if (!previewMode) return [];
+    const roleParam = getPreviewRoleParam();
+    if (canAccessProposals(roleParam)) return PREVIEW_PROPOSAL_SEED;
+    if (roleParam === 'auditor') {
+      return PREVIEW_PROPOSAL_SEED.filter((p) => p.proposerId === 'preview-auditor');
+    }
+    return [];
+  });
+  const [proposalLoading, setProposalLoading] = useState<boolean>(false);
 
   // Google Sheets OAuth in-memory token status
   const [needsGoogleAuth, setNeedsGoogleAuth] = useState<boolean>(true);
@@ -593,6 +668,9 @@ function FiveSWorkspace() {
   const canEvaluate =
     effectiveAccess.authorized && canEvaluateEvidence(effectiveAccess.roles);
   const canSubmitFeedback = effectiveAccess.authorized && canCreateFeedback(effectiveAccess.roles);
+  const canManageProposals =
+    effectiveAccess.authorized && canAccessProposals(effectiveAccess.roles);
+  const canSubmitProposal = effectiveAccess.authorized && canCreateProposal(effectiveAccess.roles);
   const canEdit = effectiveAccess.authorized && canEditFiveS(effectiveAccess.roles);
   const canAdminCatalog = effectiveAccess.authorized && canManageCatalog(effectiveAccess.roles);
   const canEditPersonnel = effectiveAccess.authorized && canVerifyPersonnel(effectiveAccess.roles);
@@ -711,6 +789,32 @@ function FiveSWorkspace() {
     return unsubscribe;
   }, [previewMode, authReady, authUser, canViewFeedback]);
 
+  // Real-time listener for 5S Proposals (Kiến nghị):
+  // Admin & Supervisor read all; other active accounts read only their own proposals
+  useEffect(() => {
+    if (previewMode) return;
+    if (!authReady || !authUser || !effectiveAccess.authorized) {
+      setProposalRecords([]);
+      setProposalLoading(false);
+      return;
+    }
+
+    setProposalLoading(true);
+    const unsubscribe = subscribeProposalRecords(
+      (list) => {
+        setProposalRecords(list);
+        setProposalLoading(false);
+      },
+      (err) => {
+        setProposalLoading(false);
+        console.error('subscribeProposalRecords error:', err);
+      },
+      canManageProposals,
+      authUser.uid,
+    );
+    return unsubscribe;
+  }, [previewMode, authReady, authUser, effectiveAccess.authorized, canManageProposals]);
+
   // Load Department Head email settings for any active authorized user
   useEffect(() => {
     if (previewMode || !authReady || !authUser || !effectiveAccess.authorized) {
@@ -741,8 +845,10 @@ function FiveSWorkspace() {
       setActiveTab('dashboard');
     } else if (activeTab === 'feedback' && !canSubmitFeedback) {
       setActiveTab('dashboard');
+    } else if (activeTab === 'proposal' && !canSubmitProposal) {
+      setActiveTab('dashboard');
     }
-  }, [activeTab, isAdmin, canSubmitFeedback]);
+  }, [activeTab, isAdmin, canSubmitFeedback, canSubmitProposal]);
 
   // Persist every 5S state change to localStorage
   useEffect(() => {
@@ -872,6 +978,11 @@ function FiveSWorkspace() {
   const openFeedbackCount = useMemo(
     () => feedbackRecords.filter((f) => f.status !== 'resolved').length,
     [feedbackRecords],
+  );
+
+  const pendingProposalCount = useMemo(
+    () => proposalRecords.filter((p) => p.status === 'submitted' || p.status === 'reviewing').length,
+    [proposalRecords],
   );
 
   // Auth handlers
@@ -1275,6 +1386,92 @@ function FiveSWorkspace() {
       updatedBy: actorUid,
       updatedAt: now,
     });
+  };
+
+  // 5S Proposals (Kiến nghị) handlers
+  const handleCreateProposal = async (input: ProposalInput): Promise<ProposalRecord> => {
+    if (!canSubmitProposal) {
+      throw new Error('Tài khoản chưa được cấp quyền gửi kiến nghị 5S.');
+    }
+    const actorUid = previewMode
+      ? isAdmin
+        ? 'preview-admin'
+        : isSupervisorOnly
+          ? 'preview-supervisor'
+          : isScopedAuditor
+            ? 'preview-auditor'
+            : 'preview-viewer'
+      : authUser?.uid;
+    if (!actorUid) {
+      throw new Error('Phiên đăng nhập không hợp lệ.');
+    }
+    const proposerName = effectiveAccess.displayName || authUser?.displayName || 'Nhân sự 5S';
+    const sanitizedInput: ProposalInput = canManageProposals
+      ? input
+      : {
+          ...input,
+          status: 'submitted',
+          reviewNote: '',
+        };
+
+    if (previewMode) {
+      const now = new Date().toISOString();
+      const created: ProposalRecord = {
+        id: `prop_${Date.now()}`,
+        ...sanitizedInput,
+        proposerId: actorUid,
+        proposerName,
+        updatedBy: actorUid,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setProposalRecords((prev) => [created, ...prev]);
+      return created;
+    }
+
+    const createdId = await createProposalRecord(sanitizedInput, actorUid, proposerName);
+    const now = new Date().toISOString();
+    return {
+      id: createdId,
+      ...sanitizedInput,
+      proposerId: actorUid,
+      proposerName,
+      updatedBy: actorUid,
+      createdAt: now,
+      updatedAt: now,
+    };
+  };
+
+  const handleUpdateProposal = async (proposalId: string, input: ProposalInput) => {
+    if (!canManageProposals) return;
+    const actorUid = previewMode
+      ? isAdmin
+        ? 'preview-admin'
+        : 'preview-supervisor'
+      : authUser?.uid;
+    if (!actorUid) return;
+
+    if (previewMode) {
+      const now = new Date().toISOString();
+      setProposalRecords((prev) =>
+        prev.map((item) =>
+          item.id === proposalId
+            ? { ...item, ...input, updatedBy: actorUid, updatedAt: now }
+            : item,
+        ),
+      );
+      return;
+    }
+    await updateProposalRecord(proposalId, input, actorUid);
+  };
+
+  const handleDeleteProposal = async (proposalId: string) => {
+    if (!canManageProposals) return;
+    if (previewMode) {
+      setProposalRecords((prev) => prev.filter((item) => item.id !== proposalId));
+      return;
+    }
+    await deleteProposalRecord(proposalId);
   };
 
   // Cloud sync & backup handlers (Admin-only)
@@ -1731,6 +1928,7 @@ function FiveSWorkspace() {
         userRoles={effectiveAccess.roles}
         pendingRequestCount={pendingRequestCount}
         openFeedbackCount={openFeedbackCount}
+        pendingProposalCount={pendingProposalCount}
         onSignOut={handleSignOut}
       />
 
@@ -1947,6 +2145,34 @@ function FiveSWorkspace() {
             />
           )}
 
+          {activeTab === 'proposal' && canSubmitProposal && (
+            <ProposalView
+              areas={state.areas}
+              records={proposalRecords}
+              loading={proposalLoading}
+              isAdmin={isAdmin}
+              canManageProposals={canManageProposals}
+              canCreate={canSubmitProposal}
+              currentUserUid={
+                previewMode
+                  ? isAdmin
+                    ? 'preview-admin'
+                    : isSupervisorOnly
+                      ? 'preview-supervisor'
+                      : isScopedAuditor
+                        ? 'preview-auditor'
+                        : 'preview-viewer'
+                  : authUser?.uid ?? ''
+              }
+              currentUserName={effectiveAccess.displayName || authUser?.displayName || 'Nhân sự 5S'}
+              emailSettings={feedbackEmailSettings}
+              onCreate={handleCreateProposal}
+              onUpdate={handleUpdateProposal}
+              onDelete={handleDeleteProposal}
+              onSaveEmailSettings={handleSaveFeedbackEmailSettings}
+            />
+          )}
+
           {activeTab === 'archive' && (
             <ArchiveView
               state={visibleState}
@@ -2003,7 +2229,13 @@ function FiveSWorkspace() {
             />
           )}
 
-          {activeTab === 'guide' && <SopGuideView onNavigate={setActiveTab} />}
+          {activeTab === 'guide' && (
+            <SopGuideView
+              onNavigate={setActiveTab}
+              isAdmin={isAdmin}
+              canViewFeedback={canViewFeedback}
+            />
+          )}
         </main>
       </div>
 
