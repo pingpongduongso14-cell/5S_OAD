@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ALL_ROLES,
   BOOTSTRAPPED_ADMIN_EMAIL,
   MAX_ASSIGNED_AREAS,
   ROLE_META,
@@ -9,8 +10,13 @@ import {
   canManageCatalog,
   canOperateAreaFiveS,
   canUploadAreaEvidence,
+  canVerifyPersonnel,
   emailToDocId,
+  formatRolesLabel,
+  getPrimaryRole,
+  isScopedAuditorOnly,
   normalizeEmail,
+  normalizeRoles,
   resolveEffectiveAccess,
   sanitizeAssignedAreaIds,
   validateAccessRequestInput,
@@ -27,17 +33,89 @@ test('resolveEffectiveAccess grants admin to verified bootstrapped owner even wi
   const result = resolveEffectiveAccess(BOOTSTRAPPED_ADMIN_EMAIL, true, null, 'Chủ hệ thống');
   assert.equal(result.authorized, true);
   assert.equal(result.role, 'admin');
+  assert.deepEqual(result.roles, ['admin']);
   assert.equal(result.isBootstrappedAdmin, true);
   assert.equal(result.reason, 'ok');
-  assert.equal(canManageCatalog(result.role), true);
-  assert.equal(canOperateAreaFiveS(result.role, result.assignedAreaIds, 'area-any'), true);
+  assert.equal(canManageCatalog(result.roles), true);
+  assert.equal(canVerifyPersonnel(result.roles), true);
+  assert.equal(canOperateAreaFiveS(result.roles, result.assignedAreaIds, 'area-any'), true);
 });
 
 test('resolveEffectiveAccess rejects unverified bootstrapped admin email (anti-spoof)', () => {
   const result = resolveEffectiveAccess(BOOTSTRAPPED_ADMIN_EMAIL, false, null, 'Spoofer');
   assert.equal(result.authorized, false);
   assert.equal(result.role, null);
+  assert.deepEqual(result.roles, []);
   assert.equal(result.reason, 'unverified_email');
+});
+
+test('supervisor (Giám sát) role operates on all areas and personnel sign-off without catalog or RBAC admin', () => {
+  const sup = resolveEffectiveAccess('supervisor@company.vn', true, {
+    role: 'supervisor',
+    roles: ['supervisor'],
+    status: 'active',
+    displayName: 'Trần Giám Sát',
+    department: 'Lab QA',
+  });
+  assert.equal(sup.authorized, true);
+  assert.equal(sup.role, 'supervisor');
+  assert.deepEqual(sup.roles, ['supervisor']);
+  assert.equal(ROLE_META.supervisor.label, 'Giám sát');
+  assert.equal(canEditFiveS(sup.roles), true);
+  assert.equal(canVerifyPersonnel(sup.roles), true);
+  assert.equal(canOperateAreaFiveS(sup.roles, [], 'area-any'), true);
+  assert.equal(canUploadAreaEvidence(sup.roles, [], 'area-any'), true);
+  assert.equal(canManageCatalog(sup.roles), false);
+  assert.equal(canManageAccess(sup.roles), false);
+  assert.equal(isScopedAuditorOnly(sup.roles), false);
+});
+
+test('multi-role assignments compute additive union permissions and canonical precedence', () => {
+  assert.deepEqual(ALL_ROLES, ['admin', 'supervisor', 'auditor', 'viewer']);
+  assert.deepEqual(normalizeRoles(['viewer', 'supervisor', 'auditor', 'supervisor']), [
+    'supervisor',
+    'auditor',
+    'viewer',
+  ]);
+  assert.equal(getPrimaryRole(['viewer', 'auditor']), 'auditor');
+  assert.equal(
+    formatRolesLabel(['auditor', 'supervisor'], 'full'),
+    'Giám sát + Nhân sự thực hiện 5S',
+  );
+  assert.equal(formatRolesLabel(['admin', 'supervisor'], 'short'), 'Quản trị + Giám sát');
+
+  // Staff holding Giám sát + Nhân sự thực hiện 5S
+  const dualSupAuditor = resolveEffectiveAccess('dual@company.vn', true, {
+    role: 'supervisor',
+    roles: ['auditor', 'supervisor'],
+    status: 'active',
+    displayName: 'Nguyễn Đa Nhiệm',
+    department: 'Lab Hóa',
+    assignedAreaIds: ['area-line-a'],
+  });
+  assert.equal(dualSupAuditor.authorized, true);
+  assert.equal(dualSupAuditor.role, 'supervisor');
+  assert.deepEqual(dualSupAuditor.roles, ['supervisor', 'auditor']);
+  assert.deepEqual(dualSupAuditor.assignedAreaIds, ['area-line-a']);
+  assert.equal(canVerifyPersonnel(dualSupAuditor.roles), true);
+  assert.equal(canOperateAreaFiveS(dualSupAuditor.roles, dualSupAuditor.assignedAreaIds, 'area-other'), true);
+  assert.equal(canManageAccess(dualSupAuditor.roles), false);
+  assert.equal(isScopedAuditorOnly(dualSupAuditor.roles), false);
+
+  // Staff holding Nhân sự thực hiện 5S + Chỉ xem báo cáo stays scoped to assignedAreaIds
+  const auditorViewer = resolveEffectiveAccess('av@company.vn', true, {
+    role: 'auditor',
+    roles: ['viewer', 'auditor'],
+    status: 'active',
+    displayName: 'Lê Thực Hiện',
+    department: 'Lab Vi sinh',
+    assignedAreaIds: ['area-qc-lab'],
+  });
+  assert.deepEqual(auditorViewer.roles, ['auditor', 'viewer']);
+  assert.equal(isScopedAuditorOnly(auditorViewer.roles), true);
+  assert.equal(canVerifyPersonnel(auditorViewer.roles), false);
+  assert.equal(canOperateAreaFiveS(auditorViewer.roles, auditorViewer.assignedAreaIds, 'area-qc-lab'), true);
+  assert.equal(canOperateAreaFiveS(auditorViewer.roles, auditorViewer.assignedAreaIds, 'area-line-a'), false);
 });
 
 test('scoped auditor permissions strictly limit operations to assignedAreaIds and deny catalog edits', () => {
@@ -50,20 +128,23 @@ test('scoped auditor permissions strictly limit operations to assignedAreaIds an
   });
   assert.equal(activeAuditor.authorized, true);
   assert.equal(activeAuditor.role, 'auditor');
+  assert.deepEqual(activeAuditor.roles, ['auditor']);
   assert.deepEqual(activeAuditor.assignedAreaIds, ['area-line-a', 'area-qc-lab']);
 
-  // Cannot manage access or catalog (DATA, Archive, Sheets, Personnel)
-  assert.equal(canManageAccess(activeAuditor.role), false);
-  assert.equal(canManageCatalog(activeAuditor.role), false);
-  assert.equal(canEditFiveS(activeAuditor.role), true);
+  // Cannot manage access, catalog, or personnel verification
+  assert.equal(canManageAccess(activeAuditor.roles), false);
+  assert.equal(canManageCatalog(activeAuditor.roles), false);
+  assert.equal(canVerifyPersonnel(activeAuditor.roles), false);
+  assert.equal(canEditFiveS(activeAuditor.roles), true);
+  assert.equal(isScopedAuditorOnly(activeAuditor.roles), true);
 
   // Can operate BHVS & upload evidence ONLY in assigned areas
-  assert.equal(canOperateAreaFiveS(activeAuditor.role, activeAuditor.assignedAreaIds, 'area-line-a'), true);
-  assert.equal(canUploadAreaEvidence(activeAuditor.role, activeAuditor.assignedAreaIds, 'area-qc-lab'), true);
+  assert.equal(canOperateAreaFiveS(activeAuditor.roles, activeAuditor.assignedAreaIds, 'area-line-a'), true);
+  assert.equal(canUploadAreaEvidence(activeAuditor.roles, activeAuditor.assignedAreaIds, 'area-qc-lab'), true);
 
   // Cannot operate BHVS or upload evidence in unassigned areas
-  assert.equal(canOperateAreaFiveS(activeAuditor.role, activeAuditor.assignedAreaIds, 'area-warehouse'), false);
-  assert.equal(canUploadAreaEvidence(activeAuditor.role, activeAuditor.assignedAreaIds, 'area-warehouse'), false);
+  assert.equal(canOperateAreaFiveS(activeAuditor.roles, activeAuditor.assignedAreaIds, 'area-warehouse'), false);
+  assert.equal(canUploadAreaEvidence(activeAuditor.roles, activeAuditor.assignedAreaIds, 'area-warehouse'), false);
 
   // Unassigned auditor has no editable areas
   const unassignedAuditor = resolveEffectiveAccess('new.auditor@company.vn', true, {
@@ -73,7 +154,7 @@ test('scoped auditor permissions strictly limit operations to assignedAreaIds an
     department: 'Lab Vi sinh',
   });
   assert.deepEqual(unassignedAuditor.assignedAreaIds, []);
-  assert.equal(canOperateAreaFiveS(unassignedAuditor.role, unassignedAuditor.assignedAreaIds, 'area-line-a'), false);
+  assert.equal(canOperateAreaFiveS(unassignedAuditor.roles, unassignedAuditor.assignedAreaIds, 'area-line-a'), false);
 });
 
 test('viewer and revoked users are denied all write operations', () => {
@@ -85,14 +166,17 @@ test('viewer and revoked users are denied all write operations', () => {
     assignedAreaIds: ['area-line-a'],
   });
   assert.equal(activeViewer.authorized, true);
+  assert.deepEqual(activeViewer.roles, ['viewer']);
   assert.deepEqual(activeViewer.assignedAreaIds, []);
-  assert.equal(canEditFiveS(activeViewer.role), false);
-  assert.equal(canManageAccess(activeViewer.role), false);
-  assert.equal(canManageCatalog(activeViewer.role), false);
-  assert.equal(canOperateAreaFiveS(activeViewer.role, ['area-line-a'], 'area-line-a'), false);
+  assert.equal(canEditFiveS(activeViewer.roles), false);
+  assert.equal(canManageAccess(activeViewer.roles), false);
+  assert.equal(canManageCatalog(activeViewer.roles), false);
+  assert.equal(canVerifyPersonnel(activeViewer.roles), false);
+  assert.equal(canOperateAreaFiveS(activeViewer.roles, ['area-line-a'], 'area-line-a'), false);
 
   const revokedUser = resolveEffectiveAccess('revoked@company.vn', true, {
     role: 'admin',
+    roles: ['admin', 'supervisor'],
     status: 'revoked',
     displayName: 'Cựu nhân viên',
     department: 'KCS',
@@ -105,36 +189,54 @@ test('viewer and revoked users are denied all write operations', () => {
   assert.equal(missingUser.reason, 'not_authorized');
 });
 
-test('validateAuthorizedUserInput enforces blueprint bounds, assignedAreaIds sanitization, and owner protection', () => {
-  const valid = validateAuthorizedUserInput({
+test('validateAuthorizedUserInput enforces multi-role validation, assignedAreaIds sanitization, and owner protection', () => {
+  const validMulti = validateAuthorizedUserInput({
     email: 'Staff@Company.VN ',
     displayName: ' Lê Minh ',
-    department: 'Tổ 5S',
+    department: 'Lab Hóa',
     role: 'auditor',
+    roles: ['auditor', 'supervisor'],
     status: 'active',
-    note: 'Chấm xưởng A',
+    note: 'Kiêm nhiệm Giám sát & Thực hiện',
     assignedAreaIds: ['area-line-a', 'area-line-a', 'area-qc-lab'],
   });
-  assert.equal(valid.ok, true);
-  if (valid.ok) {
-    assert.equal(valid.value.email, 'staff@company.vn');
-    assert.equal(valid.value.displayName, 'Lê Minh');
-    assert.deepEqual(valid.value.assignedAreaIds, ['area-line-a', 'area-qc-lab']);
+  assert.equal(validMulti.ok, true);
+  if (validMulti.ok) {
+    assert.equal(validMulti.value.email, 'staff@company.vn');
+    assert.equal(validMulti.value.displayName, 'Lê Minh');
+    assert.equal(validMulti.value.role, 'supervisor');
+    assert.deepEqual(validMulti.value.roles, ['supervisor', 'auditor']);
+    assert.deepEqual(validMulti.value.assignedAreaIds, ['area-line-a', 'area-qc-lab']);
   }
 
-  // Non-auditor roles clear assignedAreaIds automatically
-  const viewerValid = validateAuthorizedUserInput({
-    email: 'viewer@company.vn',
-    displayName: 'Viewer',
-    department: 'QA',
+  // Empty roles array rejected
+  const emptyRoles = validateAuthorizedUserInput({
+    email: 'empty@company.vn',
+    displayName: 'Empty',
+    department: 'Lab',
     role: 'viewer',
+    roles: [],
+    status: 'active',
+    note: '',
+  });
+  assert.equal(emptyRoles.ok, false);
+
+  // Roles without auditor clear assignedAreaIds automatically
+  const supOnly = validateAuthorizedUserInput({
+    email: 'sup@company.vn',
+    displayName: 'Supervisor',
+    department: 'Lab QA',
+    role: 'supervisor',
+    roles: ['supervisor', 'viewer'],
     status: 'active',
     note: '',
     assignedAreaIds: ['area-line-a'],
   });
-  assert.equal(viewerValid.ok, true);
-  if (viewerValid.ok) {
-    assert.deepEqual(viewerValid.value.assignedAreaIds, []);
+  assert.equal(supOnly.ok, true);
+  if (supOnly.ok) {
+    assert.equal(supOnly.value.role, 'supervisor');
+    assert.deepEqual(supOnly.value.roles, ['supervisor', 'viewer']);
+    assert.deepEqual(supOnly.value.assignedAreaIds, []);
   }
 
   // Too many assigned areas rejected
@@ -143,6 +245,7 @@ test('validateAuthorizedUserInput enforces blueprint bounds, assignedAreaIds san
     displayName: 'A',
     department: 'Lab',
     role: 'auditor',
+    roles: ['auditor'],
     status: 'active',
     note: '',
     assignedAreaIds: Array.from({ length: MAX_ASSIGNED_AREAS + 1 }, (_, i) => `area-${i}`),
@@ -163,11 +266,24 @@ test('validateAuthorizedUserInput enforces blueprint bounds, assignedAreaIds san
     email: BOOTSTRAPPED_ADMIN_EMAIL,
     displayName: 'Owner',
     department: 'Admin',
-    role: 'viewer',
-    status: 'revoked',
+    role: 'supervisor',
+    roles: ['supervisor'],
+    status: 'active',
     note: '',
   });
   assert.equal(demoteOwner.ok, false);
+
+  // Owner keeping admin + adding supervisor is allowed
+  const ownerWithSup = validateAuthorizedUserInput({
+    email: BOOTSTRAPPED_ADMIN_EMAIL,
+    displayName: 'Owner',
+    department: 'Admin',
+    role: 'admin',
+    roles: ['admin', 'supervisor'],
+    status: 'active',
+    note: '',
+  });
+  assert.equal(ownerWithSup.ok, true);
 
   const hugeNote = validateAuthorizedUserInput({
     email: 'ok@company.vn',
@@ -185,13 +301,14 @@ test('sanitizeAssignedAreaIds filters invalid IDs and deduplicates', () => {
     sanitizeAssignedAreaIds(['area-1', 'area-2', 'area-1', 'bad/id', '  area-3  ', 123]),
     ['area-1', 'area-2', 'area-3'],
   );
-  assert.match(ROLE_META.auditor.description, /phạm vi được phân công/i);
+  assert.match(ROLE_META.auditor.description, /phạm vi khu vực được phân công/i);
+  assert.match(ROLE_META.supervisor.description, /Giám sát/i);
 });
 
 test('validateAccessRequestInput enforces required fields and maxLength bounds', () => {
   const ok = validateAccessRequestInput({
     displayName: 'Phạm Văn C',
-    department: 'Phòng Hành chính',
+    department: 'Lab Hóa',
     reason: 'Cần xem báo cáo 5S tuần',
   });
   assert.equal(ok.ok, true);

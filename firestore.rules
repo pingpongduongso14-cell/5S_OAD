@@ -50,6 +50,11 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/authorizedUsers/$(emailToKey(request.auth.token.email))).data;
     }
 
+    function hasRole(data, roleName) {
+      return data.role == roleName
+        || ('roles' in data && data.roles is list && roleName in data.roles);
+    }
+
     function isBootstrappedAdmin() {
       return isVerifiedUser()
         && request.auth.token.email.lower() == 'pingpongduongso14@gmail.com';
@@ -59,9 +64,16 @@ service cloud.firestore {
       return isBootstrappedAdmin() || (
         isVerifiedUser()
         && authUserDocExists()
-        && authUserData().role == 'admin'
         && authUserData().status == 'active'
+        && hasRole(authUserData(), 'admin')
       );
+    }
+
+    function isSupervisor() {
+      return isVerifiedUser()
+        && authUserDocExists()
+        && authUserData().status == 'active'
+        && hasRole(authUserData(), 'supervisor');
     }
 
     function isActiveAuthorizedUser() {
@@ -77,7 +89,7 @@ service cloud.firestore {
         && isValidId(areaId)
         && authUserDocExists()
         && authUserData().status == 'active'
-        && authUserData().role == 'auditor'
+        && hasRole(authUserData(), 'auditor')
         && ('assignedAreaIds' in authUserData())
         && authUserData().assignedAreaIds is list
         && areaId in authUserData().assignedAreaIds;
@@ -89,6 +101,13 @@ service cloud.firestore {
         && val.size() <= 120
         && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
         && val == val.lower();
+    }
+
+    function isValidRolesList(listVal) {
+      return listVal is list
+        && listVal.size() >= 1
+        && listVal.size() <= 4
+        && listVal.hasOnly(['admin', 'supervisor', 'auditor', 'viewer']);
     }
 
     function isValidAssignedAreaIds(listVal) {
@@ -118,6 +137,7 @@ service cloud.firestore {
           'displayName',
           'department',
           'role',
+          'roles',
           'status',
           'note',
           'assignedAreaIds',
@@ -132,7 +152,8 @@ service cloud.firestore {
         && data.department is string
         && data.department.size() <= 100
         && data.role is string
-        && data.role in ['admin', 'auditor', 'viewer']
+        && data.role in ['admin', 'supervisor', 'auditor', 'viewer']
+        && (!('roles' in data) || (isValidRolesList(data.roles) && data.role in data.roles))
         && data.status is string
         && data.status in ['active', 'revoked']
         && data.note is string
@@ -351,13 +372,14 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (emailKey != emailToKey('pingpongduongso14@gmail.com')
-            || (incoming().role == 'admin' && incoming().status == 'active'))
+            || (hasRole(incoming(), 'admin') && incoming().status == 'active'))
         && (
-          // Action: Admin updates role, status, assignedAreaIds, or profile metadata
+          // Action: Admin updates role(s), status, assignedAreaIds, or profile metadata
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName',
             'department',
             'role',
+            'roles',
             'status',
             'note',
             'assignedAreaIds',
@@ -505,8 +527,8 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     // Collection: /fiveSMonthlyRecords/{recordId}
     // Shared monthly 5S inspection records keyed by YYYY-MM__areaId (no PII).
-    // Admins have full write; active auditors may only operate on assignedAreaIds
-    // and only mutate checks + evidenceMeta (never personnel).
+    // Admins and Supervisors have full monthly record write (checks, personnel, evidenceMeta);
+    // Active auditors may only operate on assignedAreaIds and only mutate checks + evidenceMeta.
     // -------------------------------------------------------------------------
     match /fiveSMonthlyRecords/{recordId} {
       allow get: if isVerifiedUser()
@@ -523,6 +545,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin()
+          || isSupervisor()
           || (
             isActiveAuditorForArea(incoming().areaId)
             && isEmptyPersonnelMap(incoming().personnel)
@@ -537,8 +560,8 @@ service cloud.firestore {
         && recordId == incoming().monthKey + '__' + incoming().areaId
         && incoming().updatedAt == request.time
         && (
-          // Action: Admin updates checks, personnel, or evidence metadata
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+          // Action: Admin or Supervisor (Giám sát) updates checks, personnel, or evidence metadata
+          ((isAdmin() || isSupervisor()) && incoming().diff(existing()).affectedKeys().hasOnly([
             'checks',
             'personnel',
             'evidenceMeta',

@@ -20,7 +20,11 @@ import {
   type User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { detectMobileBrowserEnv, shouldFallbackToRedirect } from './authValidation';
+import {
+  detectMobileBrowserEnv,
+  isSameOriginAsAuthDomain,
+  shouldFallbackToRedirect,
+} from './authValidation';
 
 export const SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
@@ -76,6 +80,11 @@ function getCurrentUserAgent(): string {
   return navigator.userAgent || '';
 }
 
+function getCurrentHostname(): string {
+  if (typeof window === 'undefined') return '';
+  return window.location.hostname || '';
+}
+
 export function subscribeAuthUser(callback: (user: User | null) => void): () => void {
   return onAuthStateChanged(auth, callback);
 }
@@ -101,6 +110,9 @@ export function initAuth(
 
 export async function completeGoogleRedirectIfNeeded(): Promise<User | null> {
   if (isRunningInIframe()) return null;
+  if (!isSameOriginAsAuthDomain(getCurrentHostname(), firebaseConfig.authDomain)) {
+    return null;
+  }
   const env = detectMobileBrowserEnv(getCurrentUserAgent());
   if (env.isInAppBrowser) return null;
 
@@ -108,7 +120,10 @@ export async function completeGoogleRedirectIfNeeded(): Promise<User | null> {
   const timeoutPromise = new Promise<null>((resolve) => {
     setTimeout(() => resolve(null), 5000);
   });
-  const result = await Promise.race([getRedirectResult(auth), timeoutPromise]);
+  const result = await Promise.race([
+    getRedirectResult(auth, browserPopupRedirectResolver),
+    timeoutPromise,
+  ]);
   if (!result) return null;
   const credential = GoogleAuthProvider.credentialFromResult(result);
   if (credential?.accessToken) {
@@ -135,11 +150,19 @@ export async function signInForAppAccess(): Promise<{
 
   try {
     isSigningIn = true;
-    const result = await signInWithPopup(auth, basicProvider);
+    const result = await signInWithPopup(auth, basicProvider, browserPopupRedirectResolver);
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (err) {
-    if (shouldFallbackToRedirect(err, isRunningInIframe(), ua)) {
-      await signInWithRedirect(auth, basicProvider);
+    if (
+      shouldFallbackToRedirect(
+        err,
+        isRunningInIframe(),
+        ua,
+        getCurrentHostname(),
+        firebaseConfig.authDomain,
+      )
+    ) {
+      await signInWithRedirect(auth, basicProvider, browserPopupRedirectResolver);
       return { user: null, accessToken: null, redirected: true };
     }
     throw err;
@@ -193,7 +216,7 @@ export async function googleSignIn(): Promise<{ user: User; accessToken: string 
   }
   try {
     isSigningIn = true;
-    const result = await signInWithPopup(auth, sheetsProvider);
+    const result = await signInWithPopup(auth, sheetsProvider, browserPopupRedirectResolver);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('Không thể lấy mã truy cập Google Sheets từ phiên đăng nhập.');

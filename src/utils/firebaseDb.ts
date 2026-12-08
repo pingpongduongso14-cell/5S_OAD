@@ -42,7 +42,9 @@ import { app, auth } from './googleAuth';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   emailToDocId,
+  getPrimaryRole,
   normalizeEmail,
+  normalizeRoles,
   sanitizeAssignedAreaIds,
   type AccessRequestInput,
   type AccessRequestRecord,
@@ -141,12 +143,14 @@ function formatTimestamp(value: unknown): string | undefined {
 }
 
 function mapAuthorizedUser(id: string, data: DocumentData): AuthorizedUserRecord {
+  const roles = normalizeRoles(data.roles, data.role);
   return {
     id,
     email: String(data.email ?? ''),
     displayName: String(data.displayName ?? ''),
     department: String(data.department ?? ''),
-    role: (data.role as UserRole) ?? 'viewer',
+    role: getPrimaryRole(roles),
+    roles,
     status: data.status === 'revoked' ? 'revoked' : 'active',
     note: String(data.note ?? ''),
     assignedAreaIds: sanitizeAssignedAreaIds(data.assignedAreaIds),
@@ -185,6 +189,7 @@ export async function ensureBootstrappedAdminRecord(uid: string, displayName?: s
         displayName: (displayName?.trim() || 'Quản trị viên hệ thống').slice(0, 100),
         department: 'Ban Quản lý 5S',
         role: 'admin',
+        roles: ['admin'],
         status: 'active',
         note: 'Tài khoản quản trị viên gốc',
         assignedAreaIds: [],
@@ -267,15 +272,17 @@ export async function createOrUpdateAuthorizedUser(
   const emailKey = emailToDocId(normalizedEmail);
   const path = `authorizedUsers/${emailKey}`;
   const ref = doc(db, 'authorizedUsers', emailKey);
-  const safeAreas =
-    input.role === 'auditor' ? sanitizeAssignedAreaIds(input.assignedAreaIds) : [];
+  const roles = normalizeRoles(input.roles, input.role);
+  const primaryRole = getPrimaryRole(roles);
+  const safeAreas = roles.includes('auditor') ? sanitizeAssignedAreaIds(input.assignedAreaIds) : [];
   try {
     const existingSnap = await getDoc(ref);
     if (existingSnap.exists()) {
       await updateDoc(ref, {
         displayName: input.displayName,
         department: input.department,
-        role: input.role,
+        role: primaryRole,
+        roles,
         status: input.status,
         note: input.note,
         assignedAreaIds: safeAreas,
@@ -286,7 +293,8 @@ export async function createOrUpdateAuthorizedUser(
         email: normalizedEmail,
         displayName: input.displayName,
         department: input.department,
-        role: input.role,
+        role: primaryRole,
+        roles,
         status: input.status,
         note: input.note,
         assignedAreaIds: safeAreas,
@@ -304,18 +312,20 @@ export async function updateAuthorizedUserFields(
   email: string,
   updates: Pick<
     AuthorizedUserInput,
-    'displayName' | 'department' | 'role' | 'status' | 'note' | 'assignedAreaIds'
+    'displayName' | 'department' | 'role' | 'roles' | 'status' | 'note' | 'assignedAreaIds'
   >,
 ): Promise<void> {
   const emailKey = emailToDocId(email);
   const path = `authorizedUsers/${emailKey}`;
-  const safeAreas =
-    updates.role === 'auditor' ? sanitizeAssignedAreaIds(updates.assignedAreaIds) : [];
+  const roles = normalizeRoles(updates.roles, updates.role);
+  const primaryRole = getPrimaryRole(roles);
+  const safeAreas = roles.includes('auditor') ? sanitizeAssignedAreaIds(updates.assignedAreaIds) : [];
   try {
     await updateDoc(doc(db, 'authorizedUsers', emailKey), {
       displayName: updates.displayName,
       department: updates.department,
-      role: updates.role,
+      role: primaryRole,
+      roles,
       status: updates.status,
       note: updates.note,
       assignedAreaIds: safeAreas,
@@ -421,14 +431,18 @@ export async function submitOwnAccessRequest(
 export async function reviewAccessRequest(
   request: AccessRequestRecord,
   decision: Exclude<RequestStatus, 'pending'>,
-  assignedRole: UserRole,
+  assignedRoles: UserRole | UserRole[],
   adminUid: string,
   assignedAreaIds: string[] = [],
 ): Promise<void> {
   const reqRef = doc(db, 'accessRequests', request.id);
   const path = `accessRequests/${request.id}`;
-  const safeAreas =
-    assignedRole === 'auditor' ? sanitizeAssignedAreaIds(assignedAreaIds) : [];
+  const roles = normalizeRoles(
+    Array.isArray(assignedRoles) ? assignedRoles : [assignedRoles],
+    Array.isArray(assignedRoles) ? assignedRoles[0] : assignedRoles,
+  );
+  const primaryRole = getPrimaryRole(roles);
+  const safeAreas = roles.includes('auditor') ? sanitizeAssignedAreaIds(assignedAreaIds) : [];
   try {
     if (decision === 'rejected') {
       await updateDoc(reqRef, {
@@ -452,7 +466,8 @@ export async function reviewAccessRequest(
       batch.update(userRef, {
         displayName: request.displayName,
         department: request.department,
-        role: assignedRole,
+        role: primaryRole,
+        roles,
         status: 'active',
         note: request.reason || 'Phê duyệt từ yêu cầu đăng nhập',
         assignedAreaIds: safeAreas,
@@ -463,7 +478,8 @@ export async function reviewAccessRequest(
         email: normalizeEmail(request.email),
         displayName: request.displayName,
         department: request.department,
-        role: assignedRole,
+        role: primaryRole,
+        roles,
         status: 'active',
         note: request.reason || 'Phê duyệt từ yêu cầu đăng nhập',
         assignedAreaIds: safeAreas,
@@ -689,7 +705,7 @@ export async function upsertCloudMonthlyRecord(
   monthKey: string,
   areaId: string,
   uid: string,
-  isAdminUser = true,
+  canEditPersonnel = true,
 ): Promise<void> {
   const safeAreaId = sanitizeDocId(areaId, 'area');
   const recordId = toFirestoreRecordId(monthKey, safeAreaId);
@@ -700,7 +716,7 @@ export async function upsertCloudMonthlyRecord(
   const checks = sanitizeChecksMap(state.checks[storageKey]);
   const evidenceMeta = sanitizeEvidenceMetaPayload(state.evidence[storageKey]);
   try {
-    if (isAdminUser) {
+    if (canEditPersonnel) {
       await setDoc(ref, {
         monthKey,
         areaId: safeAreaId,

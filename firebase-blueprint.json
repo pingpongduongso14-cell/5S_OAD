@@ -27,8 +27,16 @@
         },
         "role": {
           "type": "string",
-          "enum": ["admin", "auditor", "viewer"],
-          "description": "Access role controlling permissions in the app."
+          "enum": ["admin", "supervisor", "auditor", "viewer"],
+          "description": "Primary (highest-precedence) access role controlling permissions in the app."
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["admin", "supervisor", "auditor", "viewer"]
+          },
+          "description": "Complete list of 1 to 4 unique RBAC roles assigned to the user (additive union permissions)."
         },
         "status": {
           "type": "string",

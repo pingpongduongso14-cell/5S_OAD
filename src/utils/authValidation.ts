@@ -55,7 +55,7 @@ export function validateRegistrationInput(
     return { ok: false, error: 'Vui lòng nhập họ và tên (1–100 ký tự).' };
   }
   if (department.length < 1 || department.length > 100) {
-    return { ok: false, error: 'Vui lòng nhập bộ phận hoặc xưởng làm việc (1–100 ký tự).' };
+    return { ok: false, error: 'Vui lòng nhập tên Lab (1–100 ký tự).' };
   }
   if (email.length < 5 || email.length > 120 || !EMAIL_PATTERN.test(email)) {
     return { ok: false, error: 'Địa chỉ email không hợp lệ (5–120 ký tự).' };
@@ -149,15 +149,25 @@ export function detectMobileBrowserEnv(userAgent = ''): MobileBrowserEnv {
   };
 }
 
+export function isSameOriginAsAuthDomain(currentHostname = '', authDomain = ''): boolean {
+  const host = currentHostname.trim().toLowerCase();
+  const domain = authDomain.trim().toLowerCase();
+  return Boolean(host && domain && host === domain);
+}
+
 export function shouldFallbackToRedirect(
   error: unknown,
   isInIframe: boolean,
   userAgent = '',
+  currentHostname = '',
+  authDomain = '',
 ): boolean {
   if (isInIframe) return false;
+  // Modern browsers (Chrome 115+, Safari, Edge, Firefox) partition third-party sessionStorage.
+  // Calling signInWithRedirect when the app runs on a different host than Firebase's authDomain
+  // (e.g. *.run.app or *.github.io vs *.firebaseapp.com) fails with "missing initial state".
+  if (!isSameOriginAsAuthDomain(currentHostname, authDomain)) return false;
   const env = detectMobileBrowserEnv(userAgent);
-  // Avoid signInWithRedirect inside embedded in-app WebViews or iOS Safari where
-  // third-party storage partitioning (ITP) causes redirect loops or blank white screens.
   if (env.isInAppBrowser || env.isIOS) return false;
   const code = extractFirebaseAuthCode(error);
   return (
@@ -170,13 +180,21 @@ export function formatFirebaseAuthError(error: unknown, currentHostname = ''): s
   const code = extractFirebaseAuthCode(error);
   const host = currentHostname.trim();
 
+  const rawMessage = error instanceof Error ? error.message : '';
+  if (
+    code === 'auth/missing-initial-state' ||
+    /missing initial state|sessionstorage is inaccessible/i.test(rawMessage)
+  ) {
+    return 'Trình duyệt đang chặn bộ nhớ phiên (sessionStorage / cookie bên thứ ba) nên không thể hoàn tất đăng nhập Google. Hãy mở bằng trình duyệt Chrome/Safari ở chế độ thường (không ẩn danh), cho phép Popup, hoặc đăng nhập bằng Email & Mật khẩu bên dưới.';
+  }
+
   switch (code) {
     case 'auth/unauthorized-domain':
       return host
         ? `Tên miền "${host}" chưa được cấp phép đăng nhập trong Firebase. Quản trị viên cần thêm "${host}" vào Firebase Console → Authentication → Settings → Authorized domains.`
         : 'Tên miền hiện tại chưa được cấp phép đăng nhập trong Firebase Console → Authentication → Settings → Authorized domains.';
     case 'auth/popup-blocked':
-      return 'Trình duyệt đang chặn cửa sổ bật lên (Popup) đăng nhập Google. Vui lòng cho phép Popup cho trang này hoặc thử lại.';
+      return 'Trình duyệt đang chặn cửa sổ bật lên (Popup) đăng nhập Google. Vui lòng chọn "Luôn cho phép Popup" cho trang này rồi nhấn lại, hoặc đăng nhập trực tiếp bằng Email & Mật khẩu bên dưới.';
     case 'auth/popup-closed-by-user':
       return 'Bạn đã đóng cửa sổ đăng nhập Google trước khi hoàn tất. Vui lòng thử lại.';
     case 'auth/cancelled-popup-request':
@@ -202,8 +220,8 @@ export function formatFirebaseAuthError(error: unknown, currentHostname = ''): s
     case 'auth/user-disabled':
       return 'Tài khoản này đã bị vô hiệu hóa bởi quản trị viên.';
     default:
-      if (error instanceof Error && error.message && !error.message.startsWith('Firebase:')) {
-        return error.message;
+      if (rawMessage && !rawMessage.startsWith('Firebase:')) {
+        return rawMessage;
       }
       return 'Không thể hoàn tất xác thực tài khoản lúc này. Vui lòng thử lại sau.';
   }

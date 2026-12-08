@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { TabId } from '../types/fiveS';
-import { ROLE_META, canManageAccess, type UserRole } from '../utils/rbacLogic';
+import { canManageAccess, formatRolesLabel, type UserRole } from '../utils/rbacLogic';
 
 interface SidebarProps {
   activeTab: TabId;
@@ -25,7 +25,7 @@ interface SidebarProps {
   itemCount: number;
   userName: string;
   userEmail: string;
-  userRole: UserRole | null;
+  userRoles: UserRole[];
   pendingRequestCount: number;
   onSignOut: () => void;
 }
@@ -64,11 +64,12 @@ export function Sidebar({
   itemCount,
   userName,
   userEmail,
-  userRole,
+  userRoles,
   pendingRequestCount,
   onSignOut,
 }: SidebarProps) {
-  const isAdmin = canManageAccess(userRole);
+  const isAdmin = canManageAccess(userRoles);
+  const rolesDisplay = formatRolesLabel(userRoles, 'short');
   const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
   const handleNav = (id: TabId) => {
@@ -160,8 +161,8 @@ export function Sidebar({
             <p className="text-xs font-semibold text-slate-900 truncate">
               {userName || 'Người dùng'}
             </p>
-            <p className="text-[11px] text-slate-500 truncate">
-              {userRole ? ROLE_META[userRole].shortLabel : 'Chưa phân quyền'}
+            <p className="text-[11px] text-slate-500 truncate" title={`${rolesDisplay}${userEmail ? ` · ${userEmail}` : ''}`}>
+              {rolesDisplay}
               {userEmail ? ` · ${userEmail}` : ''}
             </p>
           </div>

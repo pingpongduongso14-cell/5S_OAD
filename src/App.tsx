@@ -83,9 +83,15 @@ import {
   canManageCatalog,
   canOperateAreaFiveS,
   canUploadAreaEvidence,
+  canVerifyPersonnel,
   emailToDocId,
+  formatRolesLabel,
+  getPrimaryRole,
+  hasRole,
   isBootstrappedAdminEmail,
+  isScopedAuditorOnly,
   normalizeEmail,
+  normalizeRoles,
   resolveEffectiveAccess,
   type AccessRequestInput,
   type AccessRequestRecord,
@@ -121,9 +127,23 @@ const PREVIEW_USERS_SEED: AuthorizedUserRecord[] = [
     displayName: 'Quản trị hệ thống 5S',
     department: 'Ban Quản lý 5S',
     role: 'admin',
+    roles: ['admin'],
     status: 'active',
     note: 'Tài khoản quản trị gốc',
     assignedAreaIds: [],
+    grantedBy: 'system',
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: emailToDocId('le.hoang.nam@company.vn'),
+    email: 'le.hoang.nam@company.vn',
+    displayName: 'Lê Hoàng Nam',
+    department: 'Lab Vi sinh',
+    role: 'supervisor',
+    roles: ['supervisor', 'auditor'],
+    status: 'active',
+    note: 'Giám sát toàn bộ 5S kiêm thực hiện trực tiếp tại Lab',
+    assignedAreaIds: PREVIEW_AUDITOR_AREAS,
     grantedBy: 'system',
     updatedAt: new Date().toISOString(),
   },
@@ -133,6 +153,7 @@ const PREVIEW_USERS_SEED: AuthorizedUserRecord[] = [
     displayName: 'Nguyễn Minh Tuấn',
     department: 'Lab Hóa',
     role: 'auditor',
+    roles: ['auditor'],
     status: 'active',
     note: 'Phụ trách chấm BHVS 002/1 hàng ngày',
     assignedAreaIds: PREVIEW_AUDITOR_AREAS,
@@ -145,6 +166,7 @@ const PREVIEW_USERS_SEED: AuthorizedUserRecord[] = [
     displayName: 'Trần Thị Thu Hà',
     department: 'Phòng QA / KCS',
     role: 'viewer',
+    roles: ['viewer'],
     status: 'active',
     note: 'Xem báo cáo tuân thủ định kỳ',
     assignedAreaIds: [],
@@ -159,8 +181,8 @@ const PREVIEW_REQUESTS_SEED: AccessRequestRecord[] = [
     uid: 'preview-req-1',
     email: 'pham.van.hung@company.vn',
     displayName: 'Phạm Văn Hùng',
-    department: 'Tổ bảo trì thiết bị',
-    reason: 'Đề nghị cấp quyền chấm điểm 5S khu vực xưởng bảo trì',
+    department: 'Lab Cơ lý',
+    reason: 'Đề nghị cấp quyền giám sát & thực hiện 5S khu vực Lab',
     status: 'pending',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -175,7 +197,7 @@ function isAutostartPreview(): boolean {
 function getPreviewRoleParam(): UserRole {
   if (typeof window === 'undefined') return 'admin';
   const param = new URLSearchParams(window.location.search).get('role');
-  if (param === 'auditor' || param === 'viewer' || param === 'admin') {
+  if (param === 'supervisor' || param === 'auditor' || param === 'viewer' || param === 'admin') {
     return param;
   }
   return 'admin';
@@ -403,11 +425,24 @@ function FiveSWorkspace() {
   const effectiveAccess = useMemo(() => {
     if (previewMode) {
       const previewRole = getPreviewRoleParam();
+      if (previewRole === 'supervisor') {
+        return {
+          authorized: true,
+          reason: 'ok' as const,
+          role: 'supervisor' as UserRole,
+          roles: ['supervisor', 'auditor'] as UserRole[],
+          isBootstrappedAdmin: false,
+          displayName: 'Lê Hoàng Nam',
+          department: 'Lab Vi sinh',
+          assignedAreaIds: PREVIEW_AUDITOR_AREAS,
+        };
+      }
       if (previewRole === 'auditor') {
         return {
           authorized: true,
           reason: 'ok' as const,
           role: 'auditor' as UserRole,
+          roles: ['auditor'] as UserRole[],
           isBootstrappedAdmin: false,
           displayName: 'Nguyễn Minh Tuấn',
           department: 'Lab Hóa',
@@ -419,6 +454,7 @@ function FiveSWorkspace() {
           authorized: true,
           reason: 'ok' as const,
           role: 'viewer' as UserRole,
+          roles: ['viewer'] as UserRole[],
           isBootstrappedAdmin: false,
           displayName: 'Trần Thị Thu Hà',
           department: 'Phòng QA / KCS',
@@ -429,6 +465,7 @@ function FiveSWorkspace() {
         authorized: true,
         reason: 'ok' as const,
         role: 'admin' as UserRole,
+        roles: ['admin'] as UserRole[],
         isBootstrappedAdmin: true,
         displayName: 'Quản trị hệ thống 5S',
         department: 'Ban Quản lý 5S',
@@ -443,22 +480,25 @@ function FiveSWorkspace() {
     );
   }, [previewMode, authUser, ownAuthDoc, authRevision]);
 
-  const isAdmin = effectiveAccess.authorized && canManageAccess(effectiveAccess.role);
-  const canEdit = effectiveAccess.authorized && canEditFiveS(effectiveAccess.role);
-  const canAdminCatalog = effectiveAccess.authorized && canManageCatalog(effectiveAccess.role);
-  const isScopedAuditor = effectiveAccess.authorized && effectiveAccess.role === 'auditor';
+  const isAdmin = effectiveAccess.authorized && canManageAccess(effectiveAccess.roles);
+  const canEdit = effectiveAccess.authorized && canEditFiveS(effectiveAccess.roles);
+  const canAdminCatalog = effectiveAccess.authorized && canManageCatalog(effectiveAccess.roles);
+  const canEditPersonnel = effectiveAccess.authorized && canVerifyPersonnel(effectiveAccess.roles);
+  const isScopedAuditor = effectiveAccess.authorized && isScopedAuditorOnly(effectiveAccess.roles);
+  const isSupervisorOnly =
+    effectiveAccess.authorized && !isAdmin && hasRole(effectiveAccess.roles, 'supervisor');
 
   const canEditArea = useCallback(
     (areaId: string) =>
       effectiveAccess.authorized &&
-      canOperateAreaFiveS(effectiveAccess.role, effectiveAccess.assignedAreaIds, areaId),
+      canOperateAreaFiveS(effectiveAccess.roles, effectiveAccess.assignedAreaIds, areaId),
     [effectiveAccess],
   );
 
   const canUploadEvidenceForArea = useCallback(
     (areaId: string) =>
       effectiveAccess.authorized &&
-      canUploadAreaEvidence(effectiveAccess.role, effectiveAccess.assignedAreaIds, areaId),
+      canUploadAreaEvidence(effectiveAccess.roles, effectiveAccess.assignedAreaIds, areaId),
     [effectiveAccess],
   );
 
@@ -795,23 +835,44 @@ function FiveSWorkspace() {
 
   // Admin RBAC CRUD handlers
   const handleSaveAuthorizedUser = async (input: AuthorizedUserInput) => {
+    const normalizedRoles = normalizeRoles(input.roles, input.role);
+    const primaryRole = getPrimaryRole(normalizedRoles);
+    const assignedAreaIds = normalizedRoles.includes('auditor') ? input.assignedAreaIds ?? [] : [];
+    const normalizedInput: AuthorizedUserInput = {
+      ...input,
+      role: primaryRole,
+      roles: normalizedRoles,
+      assignedAreaIds,
+    };
+
     if (previewMode) {
       const email = normalizeEmail(input.email);
       const id = emailToDocId(email);
       const now = new Date().toISOString();
-      const assignedAreaIds = input.role === 'auditor' ? input.assignedAreaIds ?? [] : [];
       setAuthorizedUsers((prev) => {
         const exists = prev.some((u) => u.id === id);
         if (exists) {
           return prev.map((u) =>
-            u.id === id ? { ...u, ...input, email, assignedAreaIds, updatedAt: now } : u,
+            u.id === id
+              ? {
+                  ...u,
+                  ...normalizedInput,
+                  email,
+                  role: primaryRole,
+                  roles: normalizedRoles,
+                  assignedAreaIds,
+                  updatedAt: now,
+                }
+              : u,
           );
         }
         return [
           {
             id,
-            ...input,
+            ...normalizedInput,
             email,
+            role: primaryRole,
+            roles: normalizedRoles,
             assignedAreaIds,
             grantedBy: 'preview-admin',
             createdAt: now,
@@ -823,28 +884,39 @@ function FiveSWorkspace() {
       return;
     }
     if (!authUser?.uid) return;
-    await createOrUpdateAuthorizedUser(input, authUser.uid);
+    await createOrUpdateAuthorizedUser(normalizedInput, authUser.uid);
   };
 
   const handleUpdateAuthorizedUser = async (
     email: string,
     updates: Pick<
       AuthorizedUserInput,
-      'displayName' | 'department' | 'role' | 'status' | 'note' | 'assignedAreaIds'
+      'displayName' | 'department' | 'role' | 'roles' | 'status' | 'note' | 'assignedAreaIds'
     >,
   ) => {
+    const normalizedRoles = normalizeRoles(updates.roles, updates.role);
+    const primaryRole = getPrimaryRole(normalizedRoles);
+    const assignedAreaIds = normalizedRoles.includes('auditor')
+      ? updates.assignedAreaIds ?? []
+      : [];
+    const normalizedUpdates = {
+      ...updates,
+      role: primaryRole,
+      roles: normalizedRoles,
+      assignedAreaIds,
+    };
+
     if (previewMode) {
       const id = emailToDocId(email);
       const now = new Date().toISOString();
-      const assignedAreaIds = updates.role === 'auditor' ? updates.assignedAreaIds ?? [] : [];
       setAuthorizedUsers((prev) =>
         prev.map((u) =>
-          u.id === id ? { ...u, ...updates, assignedAreaIds, updatedAt: now } : u,
+          u.id === id ? { ...u, ...normalizedUpdates, updatedAt: now } : u,
         ),
       );
       return;
     }
-    await updateAuthorizedUserFields(email, updates);
+    await updateAuthorizedUserFields(email, normalizedUpdates);
   };
 
   const handleDeleteAuthorizedUser = async (email: string) => {
@@ -859,9 +931,13 @@ function FiveSWorkspace() {
   const handleReviewAccessRequest = async (
     req: AccessRequestRecord,
     decision: Exclude<RequestStatus, 'pending'>,
-    role: UserRole,
+    roles: UserRole[],
     assignedAreaIds: string[],
   ) => {
+    const normalizedRoles = normalizeRoles(roles, roles[0] ?? 'auditor');
+    const primaryRole = getPrimaryRole(normalizedRoles);
+    const safeAreas = normalizedRoles.includes('auditor') ? assignedAreaIds : [];
+
     if (previewMode) {
       const now = new Date().toISOString();
       setAccessRequests((prev) =>
@@ -872,16 +948,17 @@ function FiveSWorkspace() {
           email: req.email,
           displayName: req.displayName,
           department: req.department,
-          role,
+          role: primaryRole,
+          roles: normalizedRoles,
           status: 'active',
           note: req.reason || 'Phê duyệt từ yêu cầu đăng nhập',
-          assignedAreaIds,
+          assignedAreaIds: safeAreas,
         });
       }
       return;
     }
     if (!authUser?.uid) return;
-    await reviewAccessRequest(req, decision, role, authUser.uid, assignedAreaIds);
+    await reviewAccessRequest(req, decision, normalizedRoles, authUser.uid, safeAreas);
   };
 
   const handleDeleteAccessRequest = async (requestId: string) => {
@@ -1003,7 +1080,7 @@ function FiveSWorkspace() {
     setState(nextState);
 
     if (!previewMode && authUser?.uid) {
-      void upsertCloudMonthlyRecord(nextState, monthKey, areaId, authUser.uid, isAdmin)
+      void upsertCloudMonthlyRecord(nextState, monthKey, areaId, authUser.uid, canEditPersonnel)
         .then(() => setLastCloudSyncAt(new Date().toISOString()))
         .catch(() => {
           // Non-blocking background sync
@@ -1012,7 +1089,7 @@ function FiveSWorkspace() {
   };
 
   const handleUpdatePersonnel = (areaId: string, personnel: PersonnelMeta) => {
-    if (!canAdminCatalog) return;
+    if (!canEditPersonnel) return;
     const storageKey = createStorageKey(monthKey, areaId);
     const nextState: FiveSState = {
       ...stateRef.current,
@@ -1152,7 +1229,13 @@ function FiveSWorkspace() {
     setState(nextState);
 
     if (!previewMode && authUser?.uid) {
-      void upsertCloudMonthlyRecord(nextState, entry.monthKey, entry.areaId, authUser.uid, isAdmin)
+      void upsertCloudMonthlyRecord(
+        nextState,
+        entry.monthKey,
+        entry.areaId,
+        authUser.uid,
+        canEditPersonnel,
+      )
         .then(() => setLastCloudSyncAt(new Date().toISOString()))
         .catch(() => {
           // Non-blocking background sync
@@ -1244,11 +1327,13 @@ function FiveSWorkspace() {
 
   const currentTabInfo = TAB_TITLES[activeTab];
   const displayEmail = previewMode
-    ? effectiveAccess.role === 'auditor'
-      ? 'to.truong.5s@company.vn'
-      : effectiveAccess.role === 'viewer'
-        ? 'giam.sat.chatluong@company.vn'
-        : BOOTSTRAPPED_ADMIN_EMAIL
+    ? effectiveAccess.role === 'supervisor'
+      ? 'le.hoang.nam@company.vn'
+      : effectiveAccess.role === 'auditor'
+        ? 'to.truong.5s@company.vn'
+        : effectiveAccess.role === 'viewer'
+          ? 'giam.sat.chatluong@company.vn'
+          : BOOTSTRAPPED_ADMIN_EMAIL
     : authUser?.email ?? '';
 
   return (
@@ -1264,7 +1349,7 @@ function FiveSWorkspace() {
         itemCount={state.items.length}
         userName={effectiveAccess.displayName}
         userEmail={displayEmail}
-        userRole={effectiveAccess.role}
+        userRoles={effectiveAccess.roles}
         pendingRequestCount={pendingRequestCount}
         onSignOut={handleSignOut}
       />
@@ -1368,6 +1453,18 @@ function FiveSWorkspace() {
             </div>
           )}
 
+          {isSupervisorOnly && (
+            <div className="no-print mb-6 flex items-center gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs text-indigo-950">
+              <ClipboardCheck className="h-4 w-4 shrink-0 text-indigo-700" />
+              <span>
+                <strong>{formatRolesLabel(effectiveAccess.roles, 'full')}</strong> · Bạn có quyền
+                giám sát, cập nhật phiếu theo dõi 5S (BHVS 002/1), thông tin nhân sự phê duyệt
+                (G2:L4) và ảnh minh chứng trên toàn bộ khu vực (danh mục DATA và phân quyền chỉ
+                xem).
+              </span>
+            </div>
+          )}
+
           {activeTab === 'dashboard' && (
             <DashboardView
               state={state}
@@ -1395,6 +1492,7 @@ function FiveSWorkspace() {
               monthKey={monthKey}
               selectedAreaId={selectedAreaId}
               canManageCatalog={canAdminCatalog}
+              canEditPersonnel={canEditPersonnel}
               canOperateArea={canEditArea}
               isScopedAuditor={isScopedAuditor}
               onChangeMonth={setMonthKey}

@@ -26,6 +26,7 @@ interface BhvsSheetViewProps {
   monthKey: string;
   selectedAreaId: string;
   canManageCatalog: boolean;
+  canEditPersonnel: boolean;
   canOperateArea: (areaId: string) => boolean;
   isScopedAuditor: boolean;
   onChangeMonth: (monthKey: string) => void;
@@ -41,6 +42,7 @@ export function BhvsSheetView({
   monthKey,
   selectedAreaId,
   canManageCatalog,
+  canEditPersonnel,
   canOperateArea,
   isScopedAuditor,
   onChangeMonth,
@@ -185,13 +187,13 @@ export function BhvsSheetView({
             </div>
           </div>
 
-          {/* Zone 2: G2:L4 Personnel Metadata (Admin-editable; Read-only for auditor/viewer) */}
+          {/* Zone 2: G2:L4 Personnel Metadata (Editable by Admin & Supervisor; Read-only for auditor/viewer) */}
           <div className="lg:col-span-4 p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-xs font-semibold text-slate-700">Thông tin nhân sự phụ trách</h2>
               <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400">
-                {!canManageCatalog && <Lock className="w-3 h-3 text-slate-400" />}
-                {canManageCatalog ? 'Vùng G2:L4' : 'Chỉ xem'}
+                {!canEditPersonnel && <Lock className="w-3 h-3 text-slate-400" />}
+                {canEditPersonnel ? 'Vùng G2:L4' : 'Chỉ xem'}
               </span>
             </div>
 
@@ -203,13 +205,13 @@ export function BhvsSheetView({
                 <input
                   id="bhvs-leader"
                   type="text"
-                  disabled={!canManageCatalog}
+                  disabled={!canEditPersonnel}
                   value={personnel.teamLeader}
                   onChange={(e) =>
-                    canManageCatalog &&
+                    canEditPersonnel &&
                     onUpdatePersonnel(selectedArea.id, { ...personnel, teamLeader: e.target.value })
                   }
-                  placeholder={canManageCatalog ? 'Nhập họ tên người thực hiện...' : '—'}
+                  placeholder={canEditPersonnel ? 'Nhập họ tên người thực hiện...' : '—'}
                   className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:bg-slate-50 disabled:text-slate-600 disabled:cursor-not-allowed"
                 />
               </div>
@@ -221,13 +223,13 @@ export function BhvsSheetView({
                 <input
                   id="bhvs-inspector"
                   type="text"
-                  disabled={!canManageCatalog}
+                  disabled={!canEditPersonnel}
                   value={personnel.inspector}
                   onChange={(e) =>
-                    canManageCatalog &&
+                    canEditPersonnel &&
                     onUpdatePersonnel(selectedArea.id, { ...personnel, inspector: e.target.value })
                   }
-                  placeholder={canManageCatalog ? 'Nhập họ tên Trưởng Labo...' : '—'}
+                  placeholder={canEditPersonnel ? 'Nhập họ tên Trưởng Labo...' : '—'}
                   className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:bg-slate-50 disabled:text-slate-600 disabled:cursor-not-allowed"
                 />
               </div>
@@ -239,13 +241,13 @@ export function BhvsSheetView({
                 <input
                   id="bhvs-approver"
                   type="text"
-                  disabled={!canManageCatalog}
+                  disabled={!canEditPersonnel}
                   value={personnel.approver}
                   onChange={(e) =>
-                    canManageCatalog &&
+                    canEditPersonnel &&
                     onUpdatePersonnel(selectedArea.id, { ...personnel, approver: e.target.value })
                   }
-                  placeholder={canManageCatalog ? 'Nhập họ tên người duyệt...' : '—'}
+                  placeholder={canEditPersonnel ? 'Nhập họ tên người duyệt...' : '—'}
                   className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:bg-slate-50 disabled:text-slate-600 disabled:cursor-not-allowed"
                 />
               </div>

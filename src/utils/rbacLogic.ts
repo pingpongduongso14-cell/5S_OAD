@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'auditor' | 'viewer';
+export type UserRole = 'admin' | 'supervisor' | 'auditor' | 'viewer';
 export type AccessStatus = 'active' | 'revoked';
 export type RequestStatus = 'pending' | 'approved' | 'rejected';
 
@@ -7,7 +7,9 @@ export const MAX_ASSIGNED_AREAS = 50;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SAFE_AREA_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
-const VALID_ROLES: readonly UserRole[] = ['admin', 'auditor', 'viewer'];
+
+/** Canonical precedence order from highest privilege to lowest */
+export const ALL_ROLES: readonly UserRole[] = ['admin', 'supervisor', 'auditor', 'viewer'];
 const VALID_STATUSES: readonly AccessStatus[] = ['active', 'revoked'];
 
 export interface AuthorizedUserRecord {
@@ -15,7 +17,10 @@ export interface AuthorizedUserRecord {
   email: string;
   displayName: string;
   department: string;
+  /** Primary (highest-precedence) role, kept for backward compatibility */
   role: UserRole;
+  /** All assigned roles (1 to 4 unique roles, sorted by canonical precedence) */
+  roles: UserRole[];
   status: AccessStatus;
   note: string;
   assignedAreaIds: string[];
@@ -39,7 +44,10 @@ export interface AccessRequestRecord {
 export interface EffectiveAccessResult {
   authorized: boolean;
   reason: 'ok' | 'unauthenticated' | 'unverified_email' | 'not_authorized' | 'revoked';
+  /** Highest-precedence role among active roles (or null if unauthorized) */
   role: UserRole | null;
+  /** Complete list of active roles held by this user */
+  roles: UserRole[];
   isBootstrappedAdmin: boolean;
   displayName: string;
   department: string;
@@ -56,11 +64,17 @@ export const ROLE_META: Record<
     description:
       'Toàn quyền chấm điểm 5S, quản lý danh mục, sao lưu đám mây, đồng bộ Sheets và cấp quyền đăng nhập.',
   },
+  supervisor: {
+    label: 'Giám sát',
+    shortLabel: 'Giám sát',
+    description:
+      'Giám sát, kiểm tra và xác nhận phiếu theo dõi 5S (BHVS 002/1), cập nhật thông tin nhân sự kiểm tra/phê duyệt và ảnh minh chứng trên toàn bộ khu vực (không chỉnh sửa danh mục DATA hay phân quyền).',
+  },
   auditor: {
     label: 'Nhân sự thực hiện 5S',
     shortLabel: 'Thực hiện 5S',
     description:
-      'Chỉ được thao tác trên Phiếu theo dõi 5S thuộc phạm vi được phân công và tải ảnh minh chứng; chỉ xem các mục còn lại (không chỉnh sửa).',
+      'Chỉ được thao tác trên Phiếu theo dõi 5S thuộc phạm vi khu vực được phân công và tải ảnh minh chứng; chỉ xem các mục còn lại (không chỉnh sửa).',
   },
   viewer: {
     label: 'Chỉ xem báo cáo',
@@ -94,6 +108,52 @@ export function isBootstrappedAdminEmail(email: string | null | undefined): bool
   return normalizeEmail(email) === BOOTSTRAPPED_ADMIN_EMAIL;
 }
 
+export function isValidRole(value: unknown): value is UserRole {
+  return typeof value === 'string' && (ALL_ROLES as readonly string[]).includes(value);
+}
+
+/**
+ * Deduplicates and sorts roles in canonical precedence order (admin > supervisor > auditor > viewer).
+ * Falls back to [fallbackRole] (or ['viewer']) if input contains no valid roles.
+ */
+export function normalizeRoles(
+  rolesInput?: readonly unknown[] | null,
+  fallbackRole?: unknown,
+): UserRole[] {
+  const validSet = new Set<UserRole>();
+  if (Array.isArray(rolesInput)) {
+    for (const item of rolesInput) {
+      if (isValidRole(item)) {
+        validSet.add(item);
+      }
+    }
+  }
+  if (validSet.size === 0 && isValidRole(fallbackRole)) {
+    validSet.add(fallbackRole);
+  }
+  if (validSet.size === 0) {
+    validSet.add('viewer');
+  }
+  return ALL_ROLES.filter((r) => validSet.has(r));
+}
+
+export function getPrimaryRole(roles: readonly UserRole[]): UserRole {
+  for (const r of ALL_ROLES) {
+    if (roles.includes(r)) return r;
+  }
+  return 'viewer';
+}
+
+export function formatRolesLabel(
+  roles: readonly UserRole[] | null | undefined,
+  variant: 'full' | 'short' = 'full',
+): string {
+  if (!roles || roles.length === 0) return 'Chưa phân quyền';
+  return normalizeRoles(roles)
+    .map((r) => (variant === 'short' ? ROLE_META[r].shortLabel : ROLE_META[r].label))
+    .join(' + ');
+}
+
 export function sanitizeAssignedAreaIds(input: unknown): string[] {
   if (!Array.isArray(input)) return [];
   const seen = new Set<string>();
@@ -110,45 +170,80 @@ export function sanitizeAssignedAreaIds(input: unknown): string[] {
   return result;
 }
 
-export function canEditFiveS(role: UserRole | null): boolean {
-  return role === 'admin' || role === 'auditor';
+type RoleInput = UserRole | readonly UserRole[] | null | undefined;
+
+function toRoleList(roleOrRoles: RoleInput): UserRole[] {
+  if (!roleOrRoles) return [];
+  if (typeof roleOrRoles === 'string') {
+    return isValidRole(roleOrRoles) ? [roleOrRoles] : [];
+  }
+  return Array.isArray(roleOrRoles) ? roleOrRoles.filter(isValidRole) : [];
 }
 
-export function canManageAccess(role: UserRole | null): boolean {
-  return role === 'admin';
+export function hasRole(roleOrRoles: RoleInput, target: UserRole): boolean {
+  return toRoleList(roleOrRoles).includes(target);
+}
+
+export function canEditFiveS(roleOrRoles: RoleInput): boolean {
+  const list = toRoleList(roleOrRoles);
+  return list.includes('admin') || list.includes('supervisor') || list.includes('auditor');
+}
+
+export function canManageAccess(roleOrRoles: RoleInput): boolean {
+  return hasRole(roleOrRoles, 'admin');
 }
 
 /**
- * Only administrators may modify catalog areas/items, personnel sign-off fields,
- * cloud backups/imports/resets, or Google Sheets sync operations.
+ * Only administrators may modify catalog areas/items, cloud backups/imports/resets,
+ * or Google Sheets sync operations.
  */
-export function canManageCatalog(role: UserRole | null): boolean {
-  return role === 'admin';
+export function canManageCatalog(roleOrRoles: RoleInput): boolean {
+  return hasRole(roleOrRoles, 'admin');
 }
 
 /**
- * Admins may operate on any 5S sheet; auditors (Nhân sự thực hiện 5S) may ONLY
- * operate on areas explicitly included in their assignedAreaIds; viewers are read-only.
+ * Administrators and Supervisors (Giám sát) may update BHVS 002/1 personnel
+ * verification/sign-off metadata (G2:L4) across all areas.
+ */
+export function canVerifyPersonnel(roleOrRoles: RoleInput): boolean {
+  const list = toRoleList(roleOrRoles);
+  return list.includes('admin') || list.includes('supervisor');
+}
+
+/**
+ * Admins and Supervisors (Giám sát) may operate on any 5S sheet;
+ * Auditors (Nhân sự thực hiện 5S) without admin/supervisor may ONLY operate
+ * on areas explicitly included in their assignedAreaIds; viewers are read-only.
  */
 export function canOperateAreaFiveS(
-  role: UserRole | null,
+  roleOrRoles: RoleInput,
   assignedAreaIds: readonly string[] | null | undefined,
   areaId: string | null | undefined,
 ): boolean {
   if (!areaId) return false;
-  if (role === 'admin') return true;
-  if (role === 'auditor') {
+  const list = toRoleList(roleOrRoles);
+  if (list.includes('admin') || list.includes('supervisor')) return true;
+  if (list.includes('auditor')) {
     return Array.isArray(assignedAreaIds) && assignedAreaIds.includes(areaId);
   }
   return false;
 }
 
 export function canUploadAreaEvidence(
-  role: UserRole | null,
+  roleOrRoles: RoleInput,
   assignedAreaIds: readonly string[] | null | undefined,
   areaId: string | null | undefined,
 ): boolean {
-  return canOperateAreaFiveS(role, assignedAreaIds, areaId);
+  return canOperateAreaFiveS(roleOrRoles, assignedAreaIds, areaId);
+}
+
+/**
+ * Returns true when the user has scoped auditor access without system-wide
+ * admin or supervisor privileges (meaning their edit scope is restricted to assignedAreaIds).
+ */
+export function isScopedAuditorOnly(roleOrRoles: RoleInput): boolean {
+  const list = toRoleList(roleOrRoles);
+  return list.includes('auditor') && !list.includes('admin') && !list.includes('supervisor');
 }
 
 export function resolveEffectiveAccess(
@@ -156,6 +251,7 @@ export function resolveEffectiveAccess(
   emailVerified: boolean,
   docData:
     | (Pick<AuthorizedUserRecord, 'role' | 'status' | 'displayName' | 'department'> & {
+        roles?: UserRole[];
         assignedAreaIds?: string[];
       })
     | null,
@@ -166,6 +262,7 @@ export function resolveEffectiveAccess(
       authorized: false,
       reason: 'unauthenticated',
       role: null,
+      roles: [],
       isBootstrappedAdmin: false,
       displayName: '',
       department: '',
@@ -178,6 +275,7 @@ export function resolveEffectiveAccess(
       authorized: false,
       reason: 'unverified_email',
       role: null,
+      roles: [],
       isBootstrappedAdmin: false,
       displayName: fallbackName,
       department: '',
@@ -186,14 +284,21 @@ export function resolveEffectiveAccess(
   }
 
   if (isBootstrappedAdminEmail(email)) {
+    const ownerRoles = normalizeRoles(
+      docData?.roles ? ['admin', ...docData.roles] : ['admin'],
+      'admin',
+    );
     return {
       authorized: true,
       reason: 'ok',
       role: 'admin',
+      roles: ownerRoles,
       isBootstrappedAdmin: true,
       displayName: docData?.displayName || fallbackName || 'Quản trị hệ thống',
       department: docData?.department || 'Ban Quản lý 5S',
-      assignedAreaIds: [],
+      assignedAreaIds: ownerRoles.includes('auditor')
+        ? sanitizeAssignedAreaIds(docData?.assignedAreaIds)
+        : [],
     };
   }
 
@@ -202,6 +307,7 @@ export function resolveEffectiveAccess(
       authorized: false,
       reason: 'not_authorized',
       role: null,
+      roles: [],
       isBootstrappedAdmin: false,
       displayName: fallbackName,
       department: '',
@@ -214,6 +320,7 @@ export function resolveEffectiveAccess(
       authorized: false,
       reason: 'revoked',
       role: null,
+      roles: [],
       isBootstrappedAdmin: false,
       displayName: docData.displayName || fallbackName,
       department: docData.department || '',
@@ -221,17 +328,20 @@ export function resolveEffectiveAccess(
     };
   }
 
-  const effectiveRole: UserRole = VALID_ROLES.includes(docData.role) ? docData.role : 'viewer';
+  const effectiveRoles = normalizeRoles(docData.roles, docData.role);
+  const primaryRole = getPrimaryRole(effectiveRoles);
 
   return {
     authorized: true,
     reason: 'ok',
-    role: effectiveRole,
+    role: primaryRole,
+    roles: effectiveRoles,
     isBootstrappedAdmin: false,
     displayName: docData.displayName || fallbackName,
     department: docData.department || '',
-    assignedAreaIds:
-      effectiveRole === 'auditor' ? sanitizeAssignedAreaIds(docData.assignedAreaIds) : [],
+    assignedAreaIds: effectiveRoles.includes('auditor')
+      ? sanitizeAssignedAreaIds(docData.assignedAreaIds)
+      : [],
   };
 }
 
@@ -240,6 +350,7 @@ export interface AuthorizedUserInput {
   displayName: string;
   department: string;
   role: UserRole;
+  roles?: UserRole[];
   status: AccessStatus;
   note: string;
   assignedAreaIds?: string[];
@@ -247,7 +358,12 @@ export interface AuthorizedUserInput {
 
 export function validateAuthorizedUserInput(
   input: AuthorizedUserInput,
-): { ok: true; value: AuthorizedUserInput & { assignedAreaIds: string[] } } | { ok: false; error: string } {
+):
+  | {
+      ok: true;
+      value: AuthorizedUserInput & { role: UserRole; roles: UserRole[]; assignedAreaIds: string[] };
+    }
+  | { ok: false; error: string } {
   const email = normalizeEmail(input.email);
   const displayName = input.displayName.trim();
   const department = input.department.trim();
@@ -260,11 +376,28 @@ export function validateAuthorizedUserInput(
     return { ok: false, error: 'Họ và tên phải có từ 1 đến 100 ký tự.' };
   }
   if (department.length > 100) {
-    return { ok: false, error: 'Tên bộ phận tối đa 100 ký tự.' };
+    return { ok: false, error: 'Tên Lab / bộ phận tối đa 100 ký tự.' };
   }
-  if (!VALID_ROLES.includes(input.role)) {
-    return { ok: false, error: 'Vai trò phân quyền không hợp lệ.' };
+
+  // Validate roles array if provided; otherwise validate single role
+  let normalizedRoles: UserRole[];
+  if (Array.isArray(input.roles)) {
+    if (input.roles.length === 0) {
+      return { ok: false, error: 'Vui lòng chọn ít nhất 1 vai trò phân quyền.' };
+    }
+    if (!input.roles.every((r) => isValidRole(r))) {
+      return { ok: false, error: 'Danh sách vai trò phân quyền chứa giá trị không hợp lệ.' };
+    }
+    normalizedRoles = normalizeRoles(input.roles);
+  } else {
+    if (!isValidRole(input.role)) {
+      return { ok: false, error: 'Vai trò phân quyền không hợp lệ.' };
+    }
+    normalizedRoles = [input.role];
   }
+
+  const primaryRole = getPrimaryRole(normalizedRoles);
+
   if (!VALID_STATUSES.includes(input.status)) {
     return { ok: false, error: 'Trạng thái truy cập không hợp lệ.' };
   }
@@ -274,15 +407,19 @@ export function validateAuthorizedUserInput(
   if (Array.isArray(input.assignedAreaIds) && input.assignedAreaIds.length > MAX_ASSIGNED_AREAS) {
     return { ok: false, error: `Tối đa ${MAX_ASSIGNED_AREAS} khu vực được phân công.` };
   }
-  if (isBootstrappedAdminEmail(email) && (input.role !== 'admin' || input.status !== 'active')) {
+  if (
+    isBootstrappedAdminEmail(email) &&
+    (!normalizedRoles.includes('admin') || input.status !== 'active')
+  ) {
     return {
       ok: false,
       error: 'Không thể hạ quyền hoặc thu hồi tài khoản quản trị viên gốc của hệ thống.',
     };
   }
 
-  const assignedAreaIds =
-    input.role === 'auditor' ? sanitizeAssignedAreaIds(input.assignedAreaIds) : [];
+  const assignedAreaIds = normalizedRoles.includes('auditor')
+    ? sanitizeAssignedAreaIds(input.assignedAreaIds)
+    : [];
 
   return {
     ok: true,
@@ -290,7 +427,8 @@ export function validateAuthorizedUserInput(
       email,
       displayName,
       department,
-      role: input.role,
+      role: primaryRole,
+      roles: normalizedRoles,
       status: input.status,
       note,
       assignedAreaIds,
@@ -315,7 +453,7 @@ export function validateAccessRequestInput(
     return { ok: false, error: 'Vui lòng nhập họ và tên (1–100 ký tự).' };
   }
   if (department.length < 1 || department.length > 100) {
-    return { ok: false, error: 'Vui lòng nhập bộ phận hoặc xưởng làm việc (1–100 ký tự).' };
+    return { ok: false, error: 'Vui lòng nhập tên Lab hoặc bộ phận (1–100 ký tự).' };
   }
   if (reason.length > 300) {
     return { ok: false, error: 'Lý do đăng ký tối đa 300 ký tự.' };

@@ -95,12 +95,40 @@ test('formatFirebaseAuthError maps unauthorized-domain, popup-blocked, operation
   );
   assert.ok(invalidCred.includes('Email hoặc mật khẩu không chính xác'));
 
-  assert.equal(shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false), true);
-  assert.equal(shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, true), false);
-  assert.equal(shouldFallbackToRedirect({ code: 'auth/popup-closed-by-user' }, false), false);
+  const missingStateMsg = formatFirebaseAuthError(
+    new Error(
+      'Unable to process request due to missing initial state. This may happen if browser sessionStorage is inaccessible or accidentally cleared.',
+    ),
+  );
+  assert.ok(missingStateMsg.includes('sessionStorage'));
+  assert.ok(missingStateMsg.includes('Email & Mật khẩu'));
+
+  const sameHost = 'dulcet-buffer-15v9p.firebaseapp.com';
+  assert.equal(
+    shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false, '', sameHost, sameHost),
+    true,
+  );
+  assert.equal(
+    shouldFallbackToRedirect(
+      { code: 'auth/popup-blocked' },
+      false,
+      '',
+      'ais-pre-example.asia-northeast1.run.app',
+      sameHost,
+    ),
+    false,
+  );
+  assert.equal(
+    shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, true, '', sameHost, sameHost),
+    false,
+  );
+  assert.equal(
+    shouldFallbackToRedirect({ code: 'auth/popup-closed-by-user' }, false, '', sameHost, sameHost),
+    false,
+  );
 });
 
-test('detectMobileBrowserEnv and shouldFallbackToRedirect protect iOS Safari and in-app WebViews', () => {
+test('detectMobileBrowserEnv and shouldFallbackToRedirect protect iOS Safari, in-app WebViews, and cross-origin hosts', () => {
   const zaloUA =
     'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Zalo iOS/240101';
   const messengerUA =
@@ -144,20 +172,62 @@ test('detectMobileBrowserEnv and shouldFallbackToRedirect protect iOS Safari and
     inAppName: null,
   });
 
-  // Never fall back to signInWithRedirect inside Zalo/WebView or iOS Safari
-  assert.equal(shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false, zaloUA), false);
-  assert.equal(shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false, iosSafariUA), false);
+  const authDomain = 'dulcet-buffer-15v9p.firebaseapp.com';
+  // Never fall back to signInWithRedirect on cross-origin hosts (Cloud Run / GitHub Pages)
   assert.equal(
-    shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false, androidWebViewUA),
+    shouldFallbackToRedirect(
+      { code: 'auth/popup-blocked' },
+      false,
+      androidChromeUA,
+      'user.github.io',
+      authDomain,
+    ),
     false,
   );
-  // Allow redirect fallback on standard Android Chrome or Desktop when popup is blocked
+  // Never fall back to signInWithRedirect inside Zalo/WebView or iOS Safari even on same-origin
   assert.equal(
-    shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false, androidChromeUA),
+    shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false, zaloUA, authDomain, authDomain),
+    false,
+  );
+  assert.equal(
+    shouldFallbackToRedirect(
+      { code: 'auth/popup-blocked' },
+      false,
+      iosSafariUA,
+      authDomain,
+      authDomain,
+    ),
+    false,
+  );
+  assert.equal(
+    shouldFallbackToRedirect(
+      { code: 'auth/popup-blocked' },
+      false,
+      androidWebViewUA,
+      authDomain,
+      authDomain,
+    ),
+    false,
+  );
+  // Allow redirect fallback ONLY when same-origin with authDomain on standard Chrome
+  assert.equal(
+    shouldFallbackToRedirect(
+      { code: 'auth/popup-blocked' },
+      false,
+      androidChromeUA,
+      authDomain,
+      authDomain,
+    ),
     true,
   );
   assert.equal(
-    shouldFallbackToRedirect({ code: 'auth/popup-blocked' }, false, desktopChromeUA),
+    shouldFallbackToRedirect(
+      { code: 'auth/popup-blocked' },
+      false,
+      desktopChromeUA,
+      authDomain,
+      authDomain,
+    ),
     true,
   );
 });

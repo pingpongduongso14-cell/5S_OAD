@@ -29,6 +29,7 @@ import {
   type ValidatedRegistration,
 } from '../utils/authValidation';
 import {
+  ALL_ROLES,
   REQUEST_STATUS_LABELS,
   ROLE_META,
   validateAccessRequestInput,
@@ -393,10 +394,10 @@ export function LoginGate({
 
             <div className="space-y-3 border-t border-slate-800 pt-6">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Phân cấp quyền truy cập
+                Phân cấp quyền truy cập (hỗ trợ đa vai trò)
               </p>
               <dl className="space-y-2.5 text-xs">
-                {(['admin', 'auditor', 'viewer'] as const).map((roleKey) => (
+                {ALL_ROLES.map((roleKey) => (
                   <div key={roleKey} className="flex items-start gap-2.5">
                     <ShieldCheck className="h-4 w-4 shrink-0 text-teal-400 mt-0.5" />
                     <div>
@@ -659,7 +660,7 @@ export function LoginGate({
                       htmlFor="reg-department"
                       className="block text-xs font-medium text-slate-700 mb-1"
                     >
-                      Bộ phận / Xưởng <span className="text-rose-600">*</span>
+                      Lab <span className="text-rose-600">*</span>
                     </label>
                     <input
                       id="reg-department"
@@ -668,7 +669,7 @@ export function LoginGate({
                       maxLength={100}
                       value={regDept}
                       onChange={(e) => setRegDept(e.target.value)}
-                      placeholder="Phòng Hóa / Labo"
+                      placeholder="Ví dụ: Lab Hóa"
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
                     />
                   </div>
