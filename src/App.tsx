@@ -42,10 +42,12 @@ import {
   deleteFeedbackRecord,
   ensureBootstrappedAdminRecord,
   fetchCloudBackups,
+  fetchFeedbackEmailSettingsOnce,
   fetchFiveSWorkspaceOnce,
   fetchOwnAuthorizationOnce,
   pushFullWorkspaceToCloud,
   reviewAccessRequest,
+  saveFeedbackEmailSettings,
   submitOwnAccessRequest,
   subscribeAccessRequests,
   subscribeAuthorizedUsers,
@@ -58,7 +60,12 @@ import {
   upsertCloudItem,
   upsertCloudMonthlyRecord,
 } from './utils/firebaseDb';
-import type { FeedbackInput, FeedbackRecord } from './utils/feedbackLogic';
+import {
+  DEFAULT_FEEDBACK_EMAIL_SETTINGS,
+  type FeedbackEmailSettings,
+  type FeedbackInput,
+  type FeedbackRecord,
+} from './utils/feedbackLogic';
 import {
   computeSystemCompliance,
   createStorageKey,
@@ -85,12 +92,14 @@ import {
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   canAccessFeedback,
+  canCreateFeedback,
   canEditFiveS,
   canManageAccess,
   canManageCatalog,
   canOperateAreaFiveS,
   canUploadAreaEvidence,
   canVerifyPersonnel,
+  canViewFeedbackContent,
   emailToDocId,
   formatRolesLabel,
   getPrimaryRole,
@@ -138,6 +147,19 @@ const PREVIEW_USERS_SEED: AuthorizedUserRecord[] = [
     roles: ['admin'],
     status: 'active',
     note: 'Tài khoản quản trị gốc',
+    assignedAreaIds: [],
+    grantedBy: 'system',
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: emailToDocId('vutha@case-smq.vn'),
+    email: 'vutha@case-smq.vn',
+    displayName: 'Vũ Thị Hà',
+    department: 'Trưởng phòng QA / Lab',
+    role: 'supervisor',
+    roles: ['supervisor'],
+    status: 'active',
+    note: 'Tài khoản email công ty Trưởng phòng (nhận phản ánh 5S)',
     assignedAreaIds: [],
     grantedBy: 'system',
     updatedAt: new Date().toISOString(),
@@ -322,11 +344,14 @@ function FiveSWorkspace() {
   );
   const [adminListsLoading, setAdminListsLoading] = useState<boolean>(false);
 
-  // Admin & Supervisor-only 5S Feedback list
+  // Admin & Supervisor-only 5S Feedback list & Department Head email config
   const [feedbackRecords, setFeedbackRecords] = useState<FeedbackRecord[]>(() =>
-    previewMode ? PREVIEW_FEEDBACK_SEED : [],
+    previewMode && canAccessFeedback(getPreviewRoleParam()) ? PREVIEW_FEEDBACK_SEED : [],
   );
   const [feedbackLoading, setFeedbackLoading] = useState<boolean>(false);
+  const [feedbackEmailSettings, setFeedbackEmailSettings] = useState<FeedbackEmailSettings>(
+    () => DEFAULT_FEEDBACK_EMAIL_SETTINGS,
+  );
 
   // Google Sheets OAuth in-memory token status
   const [needsGoogleAuth, setNeedsGoogleAuth] = useState<boolean>(true);
@@ -550,7 +575,9 @@ function FiveSWorkspace() {
   }, [previewMode, authUser, ownAuthDoc, authRevision]);
 
   const isAdmin = effectiveAccess.authorized && canManageAccess(effectiveAccess.roles);
-  const canViewFeedback = effectiveAccess.authorized && canAccessFeedback(effectiveAccess.roles);
+  const canViewFeedback =
+    effectiveAccess.authorized && canViewFeedbackContent(effectiveAccess.roles);
+  const canSubmitFeedback = effectiveAccess.authorized && canCreateFeedback(effectiveAccess.roles);
   const canEdit = effectiveAccess.authorized && canEditFiveS(effectiveAccess.roles);
   const canAdminCatalog = effectiveAccess.authorized && canManageCatalog(effectiveAccess.roles);
   const canEditPersonnel = effectiveAccess.authorized && canVerifyPersonnel(effectiveAccess.roles);
@@ -669,14 +696,38 @@ function FiveSWorkspace() {
     return unsubscribe;
   }, [previewMode, authReady, authUser, canViewFeedback]);
 
+  // Load Department Head email settings for any active authorized user
+  useEffect(() => {
+    if (previewMode || !authReady || !authUser || !effectiveAccess.authorized) {
+      if (!previewMode) {
+        setFeedbackEmailSettings(DEFAULT_FEEDBACK_EMAIL_SETTINGS);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    void fetchFeedbackEmailSettingsOnce()
+      .then((settings) => {
+        if (!cancelled) {
+          setFeedbackEmailSettings(settings);
+        }
+      })
+      .catch(() => {
+        // Fallback to default email settings (vutha@case-smq.vn)
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewMode, authReady, authUser, effectiveAccess.authorized]);
+
   // Redirect away from restricted tabs if role is downgraded
   useEffect(() => {
     if (activeTab === 'access' && !isAdmin) {
       setActiveTab('dashboard');
-    } else if (activeTab === 'feedback' && !canViewFeedback) {
+    } else if (activeTab === 'feedback' && !canSubmitFeedback) {
       setActiveTab('dashboard');
     }
-  }, [activeTab, isAdmin, canViewFeedback]);
+  }, [activeTab, isAdmin, canSubmitFeedback]);
 
   // Persist every 5S state change to localStorage
   useEffect(() => {
@@ -1069,32 +1120,61 @@ function FiveSWorkspace() {
     await deleteAccessRequestRecord(requestId);
   };
 
-  // Admin & Supervisor-only 5S Feedback CRUD handlers
-  const handleCreateFeedback = async (input: FeedbackInput) => {
-    if (!canViewFeedback) return;
+  // 5S Feedback handlers: any active account may create & compose email;
+  // viewing/updating/deleting/configuring email settings remain strictly Admin & Supervisor only.
+  const handleCreateFeedback = async (input: FeedbackInput): Promise<FeedbackRecord> => {
+    if (!canSubmitFeedback) {
+      throw new Error('Tài khoản chưa được cấp quyền gửi phản ánh 5S.');
+    }
     const actorUid = previewMode
       ? isAdmin
         ? 'preview-admin'
-        : 'preview-supervisor'
+        : isSupervisorOnly
+          ? 'preview-supervisor'
+          : isScopedAuditor
+            ? 'preview-auditor'
+            : 'preview-viewer'
       : authUser?.uid;
-    if (!actorUid) return;
-    const reporterName = effectiveAccess.displayName || authUser?.displayName || 'Quản lý 5S';
+    if (!actorUid) {
+      throw new Error('Phiên đăng nhập không hợp lệ.');
+    }
+    const reporterName = effectiveAccess.displayName || authUser?.displayName || 'Nhân sự 5S';
+    const sanitizedInput: FeedbackInput = canViewFeedback
+      ? input
+      : {
+          ...input,
+          status: 'open',
+          resolutionNote: '',
+        };
 
     if (previewMode) {
       const now = new Date().toISOString();
       const created: FeedbackRecord = {
         id: `fb_${Date.now()}`,
-        ...input,
+        ...sanitizedInput,
         reporterId: actorUid,
         reporterName,
         updatedBy: actorUid,
         createdAt: now,
         updatedAt: now,
       };
-      setFeedbackRecords((prev) => [created, ...prev]);
-      return;
+      if (canViewFeedback) {
+        setFeedbackRecords((prev) => [created, ...prev]);
+      }
+      return created;
     }
-    await createFeedbackRecord(input, actorUid, reporterName);
+
+    const createdId = await createFeedbackRecord(sanitizedInput, actorUid, reporterName);
+    const now = new Date().toISOString();
+    return {
+      id: createdId,
+      ...sanitizedInput,
+      reporterId: actorUid,
+      reporterName,
+      updatedBy: actorUid,
+      createdAt: now,
+      updatedAt: now,
+    };
   };
 
   const handleUpdateFeedback = async (feedbackId: string, input: FeedbackInput) => {
@@ -1127,6 +1207,30 @@ function FiveSWorkspace() {
       return;
     }
     await deleteFeedbackRecord(feedbackId);
+  };
+
+  const handleSaveFeedbackEmailSettings = async (
+    input: Pick<FeedbackEmailSettings, 'departmentHeadName' | 'departmentHeadEmail' | 'ccEmails'>,
+  ) => {
+    if (!canViewFeedback) {
+      throw new Error('Chỉ Quản trị viên và Giám sát mới có quyền cấu hình email Trưởng phòng.');
+    }
+    const actorUid = previewMode
+      ? isAdmin
+        ? 'preview-admin'
+        : 'preview-supervisor'
+      : authUser?.uid;
+    if (!actorUid) return;
+
+    const now = new Date().toISOString();
+    if (!previewMode) {
+      await saveFeedbackEmailSettings(input, actorUid);
+    }
+    setFeedbackEmailSettings({
+      ...input,
+      updatedBy: actorUid,
+      updatedAt: now,
+    });
   };
 
   // Cloud sync & backup handlers (Admin-only)
@@ -1697,23 +1801,31 @@ function FiveSWorkspace() {
             />
           )}
 
-          {activeTab === 'feedback' && canViewFeedback && (
+          {activeTab === 'feedback' && canSubmitFeedback && (
             <FeedbackView
               areas={state.areas}
-              records={feedbackRecords}
-              loading={feedbackLoading}
+              records={canViewFeedback ? feedbackRecords : []}
+              loading={canViewFeedback ? feedbackLoading : false}
               isAdmin={isAdmin}
+              canViewContent={canViewFeedback}
+              canCreate={canSubmitFeedback}
               currentUserUid={
                 previewMode
                   ? isAdmin
                     ? 'preview-admin'
-                    : 'preview-supervisor'
+                    : isSupervisorOnly
+                      ? 'preview-supervisor'
+                      : isScopedAuditor
+                        ? 'preview-auditor'
+                        : 'preview-viewer'
                   : authUser?.uid ?? ''
               }
-              currentUserName={effectiveAccess.displayName || authUser?.displayName || 'Quản lý 5S'}
+              currentUserName={effectiveAccess.displayName || authUser?.displayName || 'Nhân sự 5S'}
+              emailSettings={feedbackEmailSettings}
               onCreate={handleCreateFeedback}
               onUpdate={handleUpdateFeedback}
               onDelete={handleDeleteFeedback}
+              onSaveEmailSettings={handleSaveFeedbackEmailSettings}
             />
           )}
 

@@ -549,7 +549,7 @@ export function LoginGate({
                       htmlFor="login-email"
                       className="block text-xs font-medium text-slate-700 mb-1"
                     >
-                      Email đăng nhập
+                      Email đăng nhập (Công ty / Gmail)
                     </label>
                     <input
                       id="login-email"
@@ -558,7 +558,7 @@ export function LoginGate({
                       required
                       value={loginEmail}
                       onChange={(e) => setLoginEmail(e.target.value)}
-                      placeholder="ten.nhansu@congty.vn"
+                      placeholder="vutha@case-smq.vn"
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
                     />
                   </div>
@@ -680,7 +680,7 @@ export function LoginGate({
                     htmlFor="reg-email"
                     className="block text-xs font-medium text-slate-700 mb-1"
                   >
-                    Địa chỉ Email <span className="text-rose-600">*</span>
+                    Địa chỉ Email (Công ty hoặc Gmail) <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="reg-email"
@@ -690,7 +690,7 @@ export function LoginGate({
                     maxLength={120}
                     value={regEmail}
                     onChange={(e) => setRegEmail(e.target.value)}
-                    placeholder="ten.nhansu@congty.vn"
+                    placeholder="vutha@case-smq.vn"
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
                   />
                 </div>
@@ -814,7 +814,7 @@ export function LoginGate({
                       htmlFor="reset-email"
                       className="block text-xs font-medium text-slate-700 mb-1"
                     >
-                      Email đã đăng ký
+                      Email đã đăng ký (Công ty / Gmail)
                     </label>
                     <input
                       id="reset-email"
@@ -823,7 +823,7 @@ export function LoginGate({
                       required
                       value={resetEmail}
                       onChange={(e) => setResetEmail(e.target.value)}
-                      placeholder="ten.nhansu@congty.vn"
+                      placeholder="vutha@case-smq.vn"
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
                     />
                   </div>

@@ -385,8 +385,9 @@ export function AccessControlView({
             Quản lý quyền truy cập hệ thống
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Cấp quyền đăng nhập theo địa chỉ email Google, phân vai trò thao tác 5S và duyệt yêu cầu
-            truy cập mới.
+            Cấp quyền đăng nhập theo địa chỉ email Google hoặc email công ty (ví dụ:{' '}
+            <span className="font-mono text-slate-800">vutha@case-smq.vn</span>), phân vai trò thao
+            tác 5S và duyệt yêu cầu truy cập mới.
           </p>
         </div>
 
@@ -404,8 +405,8 @@ export function AccessControlView({
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex items-start gap-2.5">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
           <span>
-            Đang xem ở chế độ xem trước cục bộ. Đăng nhập bằng tài khoản quản trị Google để đồng bộ
-            phân quyền trực tiếp với cơ sở dữ liệu Firestore.
+            Đang xem ở chế độ xem trước cục bộ. Đăng nhập bằng tài khoản quản trị để đồng bộ phân
+            quyền trực tiếp với cơ sở dữ liệu Firestore.
           </span>
         </div>
       )}
@@ -1024,7 +1025,7 @@ export function AccessControlView({
                   htmlFor="access-email"
                   className="block text-xs font-semibold text-slate-700 mb-1"
                 >
-                  Địa chỉ Email Google <span className="text-rose-600">*</span>
+                  Địa chỉ Email (Google hoặc Email công ty) <span className="text-rose-600">*</span>
                 </label>
                 <input
                   id="access-email"
@@ -1034,9 +1035,14 @@ export function AccessControlView({
                   maxLength={120}
                   value={formState.email}
                   onChange={(e) => setFormState((prev) => ({ ...prev, email: e.target.value }))}
-                  placeholder="nhanvien@gmail.com"
+                  placeholder="vutha@case-smq.vn hoặc nhanvien@gmail.com"
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
                 />
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  Email Google dùng nút &ldquo;Sign in with Google&rdquo;; email công ty (ví dụ{' '}
+                  <span className="font-mono text-slate-700">vutha@case-smq.vn</span>) đăng ký và
+                  đăng nhập bằng mục Email &amp; Mật khẩu.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

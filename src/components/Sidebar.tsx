@@ -15,6 +15,7 @@ import type { ComponentType } from 'react';
 import type { TabId } from '../types/fiveS';
 import {
   canAccessFeedback,
+  canCreateFeedback,
   canManageAccess,
   formatRolesLabel,
   type UserRole,
@@ -43,7 +44,7 @@ const NAV_ITEMS: Array<{
   sheetCode: string;
   icon: ComponentType<{ className?: string }>;
   adminOnly?: boolean;
-  adminOrSupervisorOnly?: boolean;
+  feedbackCreateRequired?: boolean;
 }> = [
   { id: 'dashboard', label: 'Bảng điều khiển', sheetCode: 'DASHBOARD', icon: LayoutDashboard },
   { id: 'bhvs', label: 'Phiếu theo dõi 5S', sheetCode: 'BHVS 002/1', icon: ClipboardCheck },
@@ -54,7 +55,7 @@ const NAV_ITEMS: Array<{
     label: 'Phản ánh',
     sheetCode: 'PHẢN ÁNH 5S',
     icon: MessageSquareWarning,
-    adminOrSupervisorOnly: true,
+    feedbackCreateRequired: true,
   },
   { id: 'archive', label: 'Sao lưu & Xuất bản', sheetCode: 'LƯU TRỮ 5S', icon: FileJson },
   { id: 'sheets', label: 'Google Sheets', sheetCode: 'GOOGLE SHEETS', icon: FileSpreadsheet },
@@ -86,10 +87,10 @@ export function Sidebar({
 }: SidebarProps) {
   const isAdmin = canManageAccess(userRoles);
   const canViewFeedback = canAccessFeedback(userRoles);
+  const canSubmitFeedback = canCreateFeedback(userRoles);
   const rolesDisplay = formatRolesLabel(userRoles, 'short');
   const visibleItems = NAV_ITEMS.filter(
-    (item) =>
-      (!item.adminOnly || isAdmin) && (!item.adminOrSupervisorOnly || canViewFeedback),
+    (item) => (!item.adminOnly || isAdmin) && (!item.feedbackCreateRequired || canSubmitFeedback),
   );
 
   const handleNav = (id: TabId) => {
@@ -142,7 +143,7 @@ export function Sidebar({
                       {pendingRequestCount}
                     </span>
                   )}
-                  {item.id === 'feedback' && openFeedbackCount > 0 && (
+                  {item.id === 'feedback' && canViewFeedback && openFeedbackCount > 0 && (
                     <span className="font-mono text-[11px] font-bold text-rose-700 tabular-nums shrink-0">
                       {openFeedbackCount}
                     </span>

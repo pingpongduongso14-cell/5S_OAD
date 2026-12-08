@@ -391,6 +391,7 @@ service cloud.firestore {
           'status',
           'resolutionNote',
           'images',
+          'notifyEmail',
           'reporterId',
           'reporterName',
           'updatedBy',
@@ -429,6 +430,7 @@ service cloud.firestore {
         && data.resolutionNote is string
         && data.resolutionNote.size() <= 500
         && isValidFeedbackImages(data.images)
+        && (!('notifyEmail' in data) || (data.notifyEmail is string && data.notifyEmail.size() <= 120 && (data.notifyEmail == '' || isValidEmail(data.notifyEmail))))
         && isValidId(data.reporterId)
         && data.reporterName is string
         && data.reporterName.size() >= 1
@@ -436,6 +438,33 @@ service cloud.firestore {
         && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeedbackEmailSettings(data) {
+      return data is map
+        && data.keys().hasAll([
+          'departmentHeadName',
+          'departmentHeadEmail',
+          'ccEmails',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'departmentHeadName',
+          'departmentHeadEmail',
+          'ccEmails',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.departmentHeadName is string
+        && data.departmentHeadName.size() >= 1
+        && data.departmentHeadName.size() <= 100
+        && isValidEmail(data.departmentHeadEmail)
+        && data.ccEmails is string
+        && data.ccEmails.size() <= 300
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
         && data.updatedAt is timestamp;
     }
 
@@ -706,9 +735,10 @@ service cloud.firestore {
 
     // -------------------------------------------------------------------------
     // Collection: /fiveSFeedback/{feedbackId}
-    // 5S Feedback / Incident Reports (Phản ánh). Contains photos, lab, 5S area,
-    // floor, timestamp, and description (no PII). Strictly restricted to active
-    // Administrators (Quản trị viên) and Supervisors (Giám sát).
+    // 5S Feedback / Incident Reports (Phản ánh).
+    // Any active authorized account can create new feedback (forced to status 'open'
+    // and empty resolutionNote for non-Admin/Supervisor). Reading, listing, updating,
+    // and deleting feedback contents are strictly restricted to active Admins and Supervisors.
     // -------------------------------------------------------------------------
     match /fiveSFeedback/{feedbackId} {
       allow get: if isVerifiedUser()
@@ -724,7 +754,14 @@ service cloud.firestore {
         && incoming().reporterId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && isAdminOrSupervisor();
+        && (
+          isAdminOrSupervisor()
+          || (
+            isActiveAuthorizedUser()
+            && incoming().status == 'open'
+            && incoming().resolutionNote == ''
+          )
+        );
 
       allow update: if isVerifiedUser()
         && isValidId(feedbackId)
@@ -749,6 +786,7 @@ service cloud.firestore {
             'status',
             'resolutionNote',
             'images',
+            'notifyEmail',
             'updatedBy',
             'updatedAt'
           ]))
@@ -770,6 +808,7 @@ service cloud.firestore {
               'status',
               'resolutionNote',
               'images',
+              'notifyEmail',
               'updatedBy',
               'updatedAt'
             ]))
@@ -778,6 +817,44 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(feedbackId)
         && (isAdmin() || (isSupervisor() && existing().reporterId == request.auth.uid));
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /fiveSSettings/{settingId}
+    // Shared system settings (specifically document 'feedbackEmail' for Department Head recipient).
+    // Any active authorized user can read 'feedbackEmail' to address emails when creating feedback;
+    // only active Admins and Supervisors may configure it. List and delete are disabled.
+    // -------------------------------------------------------------------------
+    match /fiveSSettings/{settingId} {
+      allow get: if isVerifiedUser()
+        && isValidId(settingId)
+        && settingId == 'feedbackEmail'
+        && isActiveAuthorizedUser();
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(settingId)
+        && settingId == 'feedbackEmail'
+        && isValidFeedbackEmailSettings(incoming())
+        && incoming().updatedAt == request.time
+        && isAdminOrSupervisor();
+
+      allow update: if isVerifiedUser()
+        && isValidId(settingId)
+        && settingId == 'feedbackEmail'
+        && isValidFeedbackEmailSettings(incoming())
+        && incoming().updatedAt == request.time
+        && isAdminOrSupervisor()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'departmentHeadName',
+          'departmentHeadEmail',
+          'ccEmails',
+          'updatedBy',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
     }
   }
 }
