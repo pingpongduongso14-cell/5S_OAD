@@ -74,13 +74,13 @@ export const ROLE_META: Record<
     label: 'Nhân sự thực hiện 5S',
     shortLabel: 'Thực hiện 5S',
     description:
-      'Chỉ được thao tác trên Phiếu theo dõi 5S thuộc phạm vi khu vực được phân công và tải ảnh minh chứng; chỉ xem các mục còn lại (không chỉnh sửa).',
+      'Được chấm điểm BHVS 002/1 và tải ảnh minh chứng trong phạm vi khu vực được phân công, gửi phản ánh 5S mới; chỉ xem các mục còn lại.',
   },
   viewer: {
     label: 'Chỉ xem báo cáo',
     shortLabel: 'Chỉ xem',
     description:
-      'Chỉ xem bảng điều khiển, phiếu 5S, ảnh minh chứng và lịch sử lưu trữ (không chỉnh sửa).',
+      'Xem bảng điều khiển, phiếu 5S, ảnh minh chứng, lịch sử lưu trữ và gửi phản ánh 5S mới (không xem nội dung phản ánh của hệ thống).',
   },
 };
 
@@ -208,6 +208,30 @@ export function canManageCatalog(roleOrRoles: RoleInput): boolean {
 export function canVerifyPersonnel(roleOrRoles: RoleInput): boolean {
   const list = toRoleList(roleOrRoles);
   return list.includes('admin') || list.includes('supervisor');
+}
+
+/**
+ * Only Administrators (Quản trị viên) and Supervisors (Giám sát) can view,
+ * filter, update, and manage submitted 5S Feedback / Incident Reports (Phản ánh).
+ */
+export function canAccessFeedback(roleOrRoles: RoleInput): boolean {
+  const list = toRoleList(roleOrRoles);
+  return list.includes('admin') || list.includes('supervisor');
+}
+
+/**
+ * Alias for clarity: only Admin and Supervisor can read/view submitted feedback contents.
+ */
+export function canViewFeedbackContent(roleOrRoles: RoleInput): boolean {
+  return canAccessFeedback(roleOrRoles);
+}
+
+/**
+ * Every active authorized account (Admin, Supervisor, Auditor, Viewer)
+ * can submit a new 5S Feedback report (Phản ánh).
+ */
+export function canCreateFeedback(roleOrRoles: RoleInput): boolean {
+  return toRoleList(roleOrRoles).length > 0;
 }
 
 /**

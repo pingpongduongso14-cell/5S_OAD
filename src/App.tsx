@@ -8,6 +8,7 @@ import { DashboardView } from './components/DashboardView';
 import { DataCatalogView } from './components/DataCatalogView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { EvidenceView } from './components/EvidenceView';
+import { FeedbackView } from './components/FeedbackView';
 import { GoogleSheetsView } from './components/GoogleSheetsView';
 import { LoginGate } from './components/LoginGate';
 import { AreaModal, ItemModal } from './components/Modals';
@@ -31,12 +32,14 @@ import {
 } from './utils/cloudSyncLogic';
 import {
   createCloudBackupSnapshot,
+  createFeedbackRecord,
   createOrUpdateAuthorizedUser,
   deleteAccessRequestRecord,
   deleteAuthorizedUserRecord,
   deleteCloudAreaAndItems,
   deleteCloudBackupSnapshot,
   deleteCloudItem,
+  deleteFeedbackRecord,
   ensureBootstrappedAdminRecord,
   fetchCloudBackups,
   fetchFiveSWorkspaceOnce,
@@ -46,13 +49,16 @@ import {
   submitOwnAccessRequest,
   subscribeAccessRequests,
   subscribeAuthorizedUsers,
+  subscribeFeedbackRecords,
   subscribeOwnAccessRequest,
   subscribeOwnAuthorization,
   updateAuthorizedUserFields,
+  updateFeedbackRecord,
   upsertCloudArea,
   upsertCloudItem,
   upsertCloudMonthlyRecord,
 } from './utils/firebaseDb';
+import type { FeedbackInput, FeedbackRecord } from './utils/feedbackLogic';
 import {
   computeSystemCompliance,
   createStorageKey,
@@ -78,6 +84,7 @@ import {
 } from './utils/googleAuth';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
+  canAccessFeedback,
   canEditFiveS,
   canManageAccess,
   canManageCatalog,
@@ -112,6 +119,7 @@ const TAB_TITLES: Record<TabId, { sheet: string; title: string }> = {
   bhvs: { sheet: 'BHVS 002/1', title: 'Phiếu theo dõi 5S' },
   data: { sheet: 'DATA', title: 'Danh mục dữ liệu' },
   evidence: { sheet: 'MINH CHỨNG 5S', title: 'Ảnh minh chứng 5S' },
+  feedback: { sheet: 'PHẢN ÁNH 5S', title: 'Phản ánh' },
   archive: { sheet: 'LƯU TRỮ 5S', title: 'Sao lưu & Xuất bản' },
   sheets: { sheet: 'GOOGLE SHEETS', title: 'Đồng bộ Google Sheets' },
   access: { sheet: 'PHÂN QUYỀN', title: 'Phân quyền đăng nhập' },
@@ -189,6 +197,61 @@ const PREVIEW_REQUESTS_SEED: AccessRequestRecord[] = [
   },
 ];
 
+const PREVIEW_PHOTO_LAB_1 = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420"><rect width="640" height="420" fill="#f1f5f9"/><rect x="32" y="32" width="576" height="356" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/><rect x="64" y="72" width="220" height="160" rx="8" fill="#fef2f2" stroke="#fca5a5" stroke-width="2"/><rect x="312" y="72" width="264" height="72" rx="8" fill="#f0fdfa" stroke="#99f6e4" stroke-width="2"/><rect x="312" y="160" width="264" height="72" rx="8" fill="#fffbeb" stroke="#fcd34d" stroke-width="2"/><text x="64" y="290" font-family="sans-serif" font-size="22" font-weight="700" fill="#0f172a">Hiện trường Lab Hóa · Tầng 2</text><text x="64" y="326" font-family="sans-serif" font-size="16" fill="#475569">Khay dung môi chưa dán nhãn 5S &amp; vạch phân luồng bị mờ</text></svg>',
+)}`;
+
+const PREVIEW_PHOTO_LAB_2 = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420"><rect width="640" height="420" fill="#f1f5f9"/><rect x="32" y="32" width="576" height="356" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/><rect x="64" y="72" width="512" height="150" rx="8" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="2"/><text x="64" y="286" font-family="sans-serif" font-size="22" font-weight="700" fill="#0f172a">Hiện trường Lab Vi sinh · Tầng 1</text><text x="64" y="322" font-family="sans-serif" font-size="16" fill="#475569">Tủ dụng cụ đã sắp xếp sơ bộ, chờ bổ sung tem vị trí</text></svg>',
+)}`;
+
+const PREVIEW_FEEDBACK_SEED: FeedbackRecord[] = [
+  {
+    id: 'fb-preview-1',
+    title: 'Khay hóa chất chưa dán nhãn 5S và đặt gần lối thoát hiểm',
+    lab: 'Lab Hóa',
+    areaId: 'area-qc-lab',
+    areaCode: 'KV-03',
+    areaName: 'Phòng Kiểm nghiệm QC',
+    floor: 'Tầng 2',
+    locationDetail: 'Dãy tủ hóa chất số 2, sát cửa ra hành lang',
+    reportedAt: '2026-12-07T09:15',
+    description:
+      'Phát hiện 03 khay chai dung môi chưa có nhãn nhận diện 5S và để tràn ra ngoài vạch vàng phân luồng. Đề nghị sắp xếp lại vào tủ chống cháy nổ trước 16:00 hôm nay.',
+    severity: 'high',
+    status: 'open',
+    resolutionNote: '',
+    images: [PREVIEW_PHOTO_LAB_1],
+    reporterId: 'preview-supervisor',
+    reporterName: 'Lê Hoàng Nam',
+    updatedBy: 'preview-supervisor',
+    createdAt: '2026-12-07T09:15:00.000Z',
+    updatedAt: '2026-12-07T09:15:00.000Z',
+  },
+  {
+    id: 'fb-preview-2',
+    title: 'Thiếu tem định vị dụng cụ vệ sinh tại bàn chuẩn bị mẫu',
+    lab: 'Lab Vi sinh',
+    areaId: 'area-line-a',
+    areaCode: 'KV-01',
+    areaName: 'Dây chuyền Lắp ráp A',
+    floor: 'Tầng 1',
+    locationDetail: 'Khu vực bàn chuẩn bị mẫu số 1',
+    reportedAt: '2026-12-06T14:40',
+    description:
+      'Giá treo dụng cụ vệ sinh bị bong 02 tem định vị sau đợt tổng vệ sinh cuối tuần. Đã yêu cầu tổ trưởng in bổ sung tem mới.',
+    severity: 'medium',
+    status: 'in_progress',
+    resolutionNote: 'Đang in lại tem chống nước, dự kiến dán hoàn thiện trong ca chiều.',
+    images: [PREVIEW_PHOTO_LAB_2],
+    reporterId: 'preview-admin',
+    reporterName: 'Quản trị hệ thống 5S',
+    updatedBy: 'preview-admin',
+    createdAt: '2026-12-06T14:40:00.000Z',
+    updatedAt: '2026-12-06T15:10:00.000Z',
+  },
+];
+
 function isAutostartPreview(): boolean {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).get('autostart') === '1';
@@ -258,6 +321,12 @@ function FiveSWorkspace() {
     previewMode ? PREVIEW_REQUESTS_SEED : [],
   );
   const [adminListsLoading, setAdminListsLoading] = useState<boolean>(false);
+
+  // Admin & Supervisor-only 5S Feedback list
+  const [feedbackRecords, setFeedbackRecords] = useState<FeedbackRecord[]>(() =>
+    previewMode ? PREVIEW_FEEDBACK_SEED : [],
+  );
+  const [feedbackLoading, setFeedbackLoading] = useState<boolean>(false);
 
   // Google Sheets OAuth in-memory token status
   const [needsGoogleAuth, setNeedsGoogleAuth] = useState<boolean>(true);
@@ -481,6 +550,7 @@ function FiveSWorkspace() {
   }, [previewMode, authUser, ownAuthDoc, authRevision]);
 
   const isAdmin = effectiveAccess.authorized && canManageAccess(effectiveAccess.roles);
+  const canViewFeedback = effectiveAccess.authorized && canAccessFeedback(effectiveAccess.roles);
   const canEdit = effectiveAccess.authorized && canEditFiveS(effectiveAccess.roles);
   const canAdminCatalog = effectiveAccess.authorized && canManageCatalog(effectiveAccess.roles);
   const canEditPersonnel = effectiveAccess.authorized && canVerifyPersonnel(effectiveAccess.roles);
@@ -576,12 +646,37 @@ function FiveSWorkspace() {
     };
   }, [previewMode, authReady, authUser, isAdmin]);
 
-  // Redirect away from admin tab if role is downgraded
+  // Admin & Supervisor-only real-time listener for 5S Feedback (Phản ánh)
+  useEffect(() => {
+    if (previewMode) return;
+    if (!authReady || !authUser || !canViewFeedback) {
+      setFeedbackRecords([]);
+      setFeedbackLoading(false);
+      return;
+    }
+
+    setFeedbackLoading(true);
+    const unsubscribe = subscribeFeedbackRecords(
+      (list) => {
+        setFeedbackRecords(list);
+        setFeedbackLoading(false);
+      },
+      (err) => {
+        setFeedbackLoading(false);
+        console.error('subscribeFeedbackRecords error:', err);
+      },
+    );
+    return unsubscribe;
+  }, [previewMode, authReady, authUser, canViewFeedback]);
+
+  // Redirect away from restricted tabs if role is downgraded
   useEffect(() => {
     if (activeTab === 'access' && !isAdmin) {
       setActiveTab('dashboard');
+    } else if (activeTab === 'feedback' && !canViewFeedback) {
+      setActiveTab('dashboard');
     }
-  }, [activeTab, isAdmin]);
+  }, [activeTab, isAdmin, canViewFeedback]);
 
   // Persist every 5S state change to localStorage
   useEffect(() => {
@@ -677,6 +772,11 @@ function FiveSWorkspace() {
   const pendingRequestCount = useMemo(
     () => accessRequests.filter((r) => r.status === 'pending').length,
     [accessRequests],
+  );
+
+  const openFeedbackCount = useMemo(
+    () => feedbackRecords.filter((f) => f.status !== 'resolved').length,
+    [feedbackRecords],
   );
 
   // Auth handlers
@@ -967,6 +1067,66 @@ function FiveSWorkspace() {
       return;
     }
     await deleteAccessRequestRecord(requestId);
+  };
+
+  // Admin & Supervisor-only 5S Feedback CRUD handlers
+  const handleCreateFeedback = async (input: FeedbackInput) => {
+    if (!canViewFeedback) return;
+    const actorUid = previewMode
+      ? isAdmin
+        ? 'preview-admin'
+        : 'preview-supervisor'
+      : authUser?.uid;
+    if (!actorUid) return;
+    const reporterName = effectiveAccess.displayName || authUser?.displayName || 'Quản lý 5S';
+
+    if (previewMode) {
+      const now = new Date().toISOString();
+      const created: FeedbackRecord = {
+        id: `fb_${Date.now()}`,
+        ...input,
+        reporterId: actorUid,
+        reporterName,
+        updatedBy: actorUid,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setFeedbackRecords((prev) => [created, ...prev]);
+      return;
+    }
+    await createFeedbackRecord(input, actorUid, reporterName);
+  };
+
+  const handleUpdateFeedback = async (feedbackId: string, input: FeedbackInput) => {
+    if (!canViewFeedback) return;
+    const actorUid = previewMode
+      ? isAdmin
+        ? 'preview-admin'
+        : 'preview-supervisor'
+      : authUser?.uid;
+    if (!actorUid) return;
+
+    if (previewMode) {
+      const now = new Date().toISOString();
+      setFeedbackRecords((prev) =>
+        prev.map((item) =>
+          item.id === feedbackId
+            ? { ...item, ...input, updatedBy: actorUid, updatedAt: now }
+            : item,
+        ),
+      );
+      return;
+    }
+    await updateFeedbackRecord(feedbackId, input, actorUid);
+  };
+
+  const handleDeleteFeedback = async (feedbackId: string) => {
+    if (!canViewFeedback) return;
+    if (previewMode) {
+      setFeedbackRecords((prev) => prev.filter((item) => item.id !== feedbackId));
+      return;
+    }
+    await deleteFeedbackRecord(feedbackId);
   };
 
   // Cloud sync & backup handlers (Admin-only)
@@ -1351,6 +1511,7 @@ function FiveSWorkspace() {
         userEmail={displayEmail}
         userRoles={effectiveAccess.roles}
         pendingRequestCount={pendingRequestCount}
+        openFeedbackCount={openFeedbackCount}
         onSignOut={handleSignOut}
       />
 
@@ -1458,9 +1619,9 @@ function FiveSWorkspace() {
               <ClipboardCheck className="h-4 w-4 shrink-0 text-indigo-700" />
               <span>
                 <strong>{formatRolesLabel(effectiveAccess.roles, 'full')}</strong> · Bạn có quyền
-                giám sát, cập nhật phiếu theo dõi 5S (BHVS 002/1), thông tin nhân sự phê duyệt
-                (G2:L4) và ảnh minh chứng trên toàn bộ khu vực (danh mục DATA và phân quyền chỉ
-                xem).
+                giám sát, ghi nhận &amp; theo dõi <strong>Phản ánh 5S</strong>, cập nhật phiếu theo
+                dõi 5S (BHVS 002/1), thông tin nhân sự phê duyệt (G2:L4) và ảnh minh chứng trên toàn
+                bộ khu vực (danh mục DATA và phân quyền chỉ xem).
               </span>
             </div>
           )}
@@ -1533,6 +1694,26 @@ function FiveSWorkspace() {
                 setSelectedAreaId(areaId);
                 setActiveTab('bhvs');
               }}
+            />
+          )}
+
+          {activeTab === 'feedback' && canViewFeedback && (
+            <FeedbackView
+              areas={state.areas}
+              records={feedbackRecords}
+              loading={feedbackLoading}
+              isAdmin={isAdmin}
+              currentUserUid={
+                previewMode
+                  ? isAdmin
+                    ? 'preview-admin'
+                    : 'preview-supervisor'
+                  : authUser?.uid ?? ''
+              }
+              currentUserName={effectiveAccess.displayName || authUser?.displayName || 'Quản lý 5S'}
+              onCreate={handleCreateFeedback}
+              onUpdate={handleUpdateFeedback}
+              onDelete={handleDeleteFeedback}
             />
           )}
 

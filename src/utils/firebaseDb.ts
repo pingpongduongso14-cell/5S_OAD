@@ -53,6 +53,26 @@ import {
   type RequestStatus,
   type UserRole,
 } from './rbacLogic';
+import {
+  DEFAULT_FEEDBACK_EMAIL_SETTINGS,
+  MAX_AREA_CODE_LENGTH,
+  MAX_AREA_NAME_LENGTH,
+  MAX_CC_EMAILS_LENGTH,
+  MAX_DEPT_HEAD_NAME_LENGTH,
+  MAX_DESCRIPTION_LENGTH,
+  MAX_EMAIL_LENGTH,
+  MAX_FLOOR_LENGTH,
+  MAX_LAB_LENGTH,
+  MAX_LOCATION_DETAIL_LENGTH,
+  MAX_RESOLUTION_NOTE_LENGTH,
+  MAX_TITLE_LENGTH,
+  sanitizeFeedbackImages,
+  type FeedbackEmailSettings,
+  type FeedbackInput,
+  type FeedbackRecord,
+  type FeedbackSeverity,
+  type FeedbackStatus,
+} from './feedbackLogic';
 
 function createMobileSafeFirestore(): Firestore {
   try {
@@ -821,4 +841,181 @@ export async function deleteCloudBackupSnapshot(backupId: string): Promise<void>
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// ---------------------------------------------------------------------------
+// 5S Feedback / Incident Reports (Phản ánh) — Admin & Supervisor only
+// ---------------------------------------------------------------------------
+
+function sanitizeFeedbackSeverity(val: unknown): FeedbackSeverity {
+  if (val === 'high' || val === 'medium' || val === 'low') return val;
+  return 'medium';
+}
+
+function sanitizeFeedbackStatus(val: unknown): FeedbackStatus {
+  if (val === 'resolved' || val === 'in_progress' || val === 'open') return val;
+  return 'open';
+}
+
+function mapFeedbackRecord(id: string, data: DocumentData): FeedbackRecord {
+  return {
+    id,
+    title: String(data.title ?? ''),
+    lab: String(data.lab ?? ''),
+    areaId: String(data.areaId ?? ''),
+    areaCode: String(data.areaCode ?? ''),
+    areaName: String(data.areaName ?? ''),
+    floor: String(data.floor ?? ''),
+    locationDetail: String(data.locationDetail ?? ''),
+    reportedAt: String(data.reportedAt ?? ''),
+    description: String(data.description ?? ''),
+    severity: sanitizeFeedbackSeverity(data.severity),
+    status: sanitizeFeedbackStatus(data.status),
+    resolutionNote: String(data.resolutionNote ?? ''),
+    images: sanitizeFeedbackImages(data.images),
+    notifyEmail: String(data.notifyEmail ?? ''),
+    reporterId: String(data.reporterId ?? ''),
+    reporterName: String(data.reporterName ?? 'Quản lý 5S'),
+    updatedBy: String(data.updatedBy ?? ''),
+    createdAt: formatTimestamp(data.createdAt),
+    updatedAt: formatTimestamp(data.updatedAt),
+  };
+}
+
+function buildSanitizedFeedbackMutableFields(input: FeedbackInput, uid: string) {
+  return {
+    title: input.title.trim().slice(0, MAX_TITLE_LENGTH),
+    lab: input.lab.trim().slice(0, MAX_LAB_LENGTH),
+    areaId: sanitizeDocId(input.areaId, 'area'),
+    areaCode: input.areaCode.trim().slice(0, MAX_AREA_CODE_LENGTH),
+    areaName: input.areaName.trim().slice(0, MAX_AREA_NAME_LENGTH),
+    floor: input.floor.trim().slice(0, MAX_FLOOR_LENGTH),
+    locationDetail: input.locationDetail.trim().slice(0, MAX_LOCATION_DETAIL_LENGTH),
+    reportedAt: input.reportedAt.trim().slice(0, 32),
+    description: input.description.trim().slice(0, MAX_DESCRIPTION_LENGTH),
+    severity: sanitizeFeedbackSeverity(input.severity),
+    status: sanitizeFeedbackStatus(input.status),
+    resolutionNote: input.resolutionNote.trim().slice(0, MAX_RESOLUTION_NOTE_LENGTH),
+    images: sanitizeFeedbackImages(input.images),
+    notifyEmail: (input.notifyEmail ?? '').trim().toLowerCase().slice(0, MAX_EMAIL_LENGTH),
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export function subscribeFeedbackRecords(
+  onData: (records: FeedbackRecord[]) => void,
+  onError: (err: Error) => void,
+  maxCount = 100,
+): () => void {
+  const path = 'fiveSFeedback';
+  const q = query(
+    collection(db, 'fiveSFeedback'),
+    orderBy('updatedAt', 'desc'),
+    limit(maxCount),
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((item) => mapFeedbackRecord(item.id, item.data()));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    },
+  );
+}
+
+export async function createFeedbackRecord(
+  input: FeedbackInput,
+  uid: string,
+  reporterName: string,
+): Promise<string> {
+  const feedbackId = `fb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const path = `fiveSFeedback/${feedbackId}`;
+  const mutable = buildSanitizedFeedbackMutableFields(input, uid);
+  const safeReporterName = (reporterName.trim() || 'Quản lý 5S').slice(0, 100);
+  try {
+    await setDoc(doc(db, 'fiveSFeedback', feedbackId), {
+      ...mutable,
+      reporterId: uid,
+      reporterName: safeReporterName,
+      createdAt: serverTimestamp(),
+    });
+    return feedbackId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateFeedbackRecord(
+  feedbackId: string,
+  input: FeedbackInput,
+  uid: string,
+): Promise<void> {
+  const safeId = sanitizeDocId(feedbackId, 'fb');
+  const path = `fiveSFeedback/${safeId}`;
+  const mutable = buildSanitizedFeedbackMutableFields(input, uid);
+  try {
+    await updateDoc(doc(db, 'fiveSFeedback', safeId), mutable);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteFeedbackRecord(feedbackId: string): Promise<void> {
+  const safeId = sanitizeDocId(feedbackId, 'fb');
+  const path = `fiveSFeedback/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'fiveSFeedback', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchFeedbackEmailSettingsOnce(): Promise<FeedbackEmailSettings> {
+  const path = 'fiveSSettings/feedbackEmail';
+  try {
+    const snap = await getDoc(doc(db, 'fiveSSettings', 'feedbackEmail'));
+    if (!snap.exists()) {
+      return DEFAULT_FEEDBACK_EMAIL_SETTINGS;
+    }
+    const data = snap.data();
+    return {
+      departmentHeadName:
+        String(data.departmentHeadName ?? '').trim() ||
+        DEFAULT_FEEDBACK_EMAIL_SETTINGS.departmentHeadName,
+      departmentHeadEmail:
+        String(data.departmentHeadEmail ?? '').trim().toLowerCase() ||
+        DEFAULT_FEEDBACK_EMAIL_SETTINGS.departmentHeadEmail,
+      ccEmails: String(data.ccEmails ?? '').trim(),
+      updatedBy: String(data.updatedBy ?? ''),
+      updatedAt: formatTimestamp(data.updatedAt),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveFeedbackEmailSettings(
+  input: Pick<FeedbackEmailSettings, 'departmentHeadName' | 'departmentHeadEmail' | 'ccEmails'>,
+  uid: string,
+): Promise<void> {
+  const path = 'fiveSSettings/feedbackEmail';
+  try {
+    await setDoc(doc(db, 'fiveSSettings', 'feedbackEmail'), {
+      departmentHeadName: input.departmentHeadName.trim().slice(0, MAX_DEPT_HEAD_NAME_LENGTH),
+      departmentHeadEmail: input.departmentHeadEmail.trim().toLowerCase().slice(0, MAX_EMAIL_LENGTH),
+      ccEmails: input.ccEmails.trim().slice(0, MAX_CC_EMAILS_LENGTH),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 

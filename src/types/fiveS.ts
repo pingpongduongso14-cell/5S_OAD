@@ -7,6 +7,7 @@ export type TabId =
   | 'bhvs'
   | 'data'
   | 'evidence'
+  | 'feedback'
   | 'archive'
   | 'sheets'
   | 'access'

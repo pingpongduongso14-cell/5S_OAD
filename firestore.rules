@@ -76,6 +76,10 @@ service cloud.firestore {
         && hasRole(authUserData(), 'supervisor');
     }
 
+    function isAdminOrSupervisor() {
+      return isAdmin() || isSupervisor();
+    }
+
     function isActiveAuthorizedUser() {
       return isBootstrappedAdmin() || (
         isVerifiedUser()
@@ -114,6 +118,14 @@ service cloud.firestore {
       return listVal is list
         && listVal.size() <= 50
         && (listVal.size() == 0 || isValidId(listVal[0]));
+    }
+
+    function isValidFeedbackImages(imgs) {
+      return imgs is list
+        && imgs.size() <= 3
+        && (imgs.size() < 1 || (imgs[0] is string && imgs[0].size() >= 1 && imgs[0].size() <= 200000))
+        && (imgs.size() < 2 || (imgs[1] is string && imgs[1].size() >= 1 && imgs[1].size() <= 200000))
+        && (imgs.size() < 3 || (imgs[2] is string && imgs[2].size() >= 1 && imgs[2].size() <= 200000));
     }
 
     // -------------------------------------------------------------------------
@@ -343,6 +355,90 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidFiveSFeedback(data) {
+      return data is map
+        && data.keys().hasAll([
+          'title',
+          'lab',
+          'areaId',
+          'areaCode',
+          'areaName',
+          'floor',
+          'locationDetail',
+          'reportedAt',
+          'description',
+          'severity',
+          'status',
+          'resolutionNote',
+          'images',
+          'reporterId',
+          'reporterName',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'lab',
+          'areaId',
+          'areaCode',
+          'areaName',
+          'floor',
+          'locationDetail',
+          'reportedAt',
+          'description',
+          'severity',
+          'status',
+          'resolutionNote',
+          'images',
+          'reporterId',
+          'reporterName',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 150
+        && data.lab is string
+        && data.lab.size() >= 1
+        && data.lab.size() <= 100
+        && isValidId(data.areaId)
+        && data.areaCode is string
+        && data.areaCode.size() >= 1
+        && data.areaCode.size() <= 30
+        && data.areaName is string
+        && data.areaName.size() >= 1
+        && data.areaName.size() <= 150
+        && data.floor is string
+        && data.floor.size() >= 1
+        && data.floor.size() <= 60
+        && data.locationDetail is string
+        && data.locationDetail.size() <= 150
+        && data.reportedAt is string
+        && data.reportedAt.size() >= 10
+        && data.reportedAt.size() <= 32
+        && data.reportedAt.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$')
+        && data.description is string
+        && data.description.size() >= 1
+        && data.description.size() <= 1500
+        && data.severity is string
+        && data.severity in ['low', 'medium', 'high']
+        && data.status is string
+        && data.status in ['open', 'in_progress', 'resolved']
+        && data.resolutionNote is string
+        && data.resolutionNote.size() <= 500
+        && isValidFeedbackImages(data.images)
+        && isValidId(data.reporterId)
+        && data.reporterName is string
+        && data.reporterName.size() >= 1
+        && data.reporterName.size() <= 100
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection: /authorizedUsers/{emailKey}
     // Contains user PII (email). Strictly isolated to own record or admins.
@@ -561,7 +657,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           // Action: Admin or Supervisor (Giám sát) updates checks, personnel, or evidence metadata
-          ((isAdmin() || isSupervisor()) && incoming().diff(existing()).affectedKeys().hasOnly([
+          (isAdminOrSupervisor() && incoming().diff(existing()).affectedKeys().hasOnly([
             'checks',
             'personnel',
             'evidenceMeta',
@@ -606,6 +702,82 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(backupId)
         && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /fiveSFeedback/{feedbackId}
+    // 5S Feedback / Incident Reports (Phản ánh). Contains photos, lab, 5S area,
+    // floor, timestamp, and description (no PII). Strictly restricted to active
+    // Administrators (Quản trị viên) and Supervisors (Giám sát).
+    // -------------------------------------------------------------------------
+    match /fiveSFeedback/{feedbackId} {
+      allow get: if isVerifiedUser()
+        && isValidId(feedbackId)
+        && isAdminOrSupervisor();
+
+      allow list: if isVerifiedUser()
+        && isAdminOrSupervisor();
+
+      allow create: if isVerifiedUser()
+        && isValidId(feedbackId)
+        && isValidFiveSFeedback(incoming())
+        && incoming().reporterId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdminOrSupervisor();
+
+      allow update: if isVerifiedUser()
+        && isValidId(feedbackId)
+        && isValidFiveSFeedback(incoming())
+        && incoming().reporterId == existing().reporterId
+        && incoming().reporterName == existing().reporterName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Admin can update any feedback record (including reopening resolved items)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'lab',
+            'areaId',
+            'areaCode',
+            'areaName',
+            'floor',
+            'locationDetail',
+            'reportedAt',
+            'description',
+            'severity',
+            'status',
+            'resolutionNote',
+            'images',
+            'updatedBy',
+            'updatedAt'
+          ]))
+          ||
+          // Action: Supervisor can update open/in_progress feedback records and mark them resolved
+          (isSupervisor()
+            && existing().status != 'resolved'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'lab',
+              'areaId',
+              'areaCode',
+              'areaName',
+              'floor',
+              'locationDetail',
+              'reportedAt',
+              'description',
+              'severity',
+              'status',
+              'resolutionNote',
+              'images',
+              'updatedBy',
+              'updatedAt'
+            ]))
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(feedbackId)
+        && (isAdmin() || (isSupervisor() && existing().reporterId == request.auth.uid));
     }
   }
 }

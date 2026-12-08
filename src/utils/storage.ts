@@ -1,5 +1,6 @@
 import type { FiveSState, Frequency } from '../types/fiveS';
 import { createSeedState } from '../data/seedData';
+import { MAX_FEEDBACK_IMAGE_LENGTH } from './feedbackLogic';
 import { sortAreasByCode } from './fiveSLogic';
 
 const STORAGE_KEY = 'bhvs_002_1_five_s_state_v1';
@@ -143,3 +144,24 @@ export function compressImageFile(file: File, maxWidth = 960, quality = 0.82): P
     reader.readAsDataURL(file);
   });
 }
+
+/**
+ * Compresses a feedback photo into a compact JPEG Data URL guaranteed to fit
+ * within the Firestore document field limit (MAX_FEEDBACK_IMAGE_LENGTH).
+ */
+export async function compressFeedbackImageFile(file: File): Promise<string> {
+  const attempts: Array<[number, number]> = [
+    [800, 0.72],
+    [640, 0.56],
+    [480, 0.45],
+    [360, 0.38],
+  ];
+  for (const [maxWidth, quality] of attempts) {
+    const dataUrl = await compressImageFile(file, maxWidth, quality);
+    if (dataUrl.length <= MAX_FEEDBACK_IMAGE_LENGTH) {
+      return dataUrl;
+    }
+  }
+  throw new Error('Hình ảnh có dung lượng quá lớn. Vui lòng chọn ảnh nhỏ hơn hoặc chụp lại.');
+}
+

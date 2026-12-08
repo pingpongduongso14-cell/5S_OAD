@@ -7,12 +7,18 @@ import {
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
+  MessageSquareWarning,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { TabId } from '../types/fiveS';
-import { canManageAccess, formatRolesLabel, type UserRole } from '../utils/rbacLogic';
+import {
+  canAccessFeedback,
+  canManageAccess,
+  formatRolesLabel,
+  type UserRole,
+} from '../utils/rbacLogic';
 
 interface SidebarProps {
   activeTab: TabId;
@@ -27,6 +33,7 @@ interface SidebarProps {
   userEmail: string;
   userRoles: UserRole[];
   pendingRequestCount: number;
+  openFeedbackCount: number;
   onSignOut: () => void;
 }
 
@@ -36,11 +43,19 @@ const NAV_ITEMS: Array<{
   sheetCode: string;
   icon: ComponentType<{ className?: string }>;
   adminOnly?: boolean;
+  adminOrSupervisorOnly?: boolean;
 }> = [
   { id: 'dashboard', label: 'Bảng điều khiển', sheetCode: 'DASHBOARD', icon: LayoutDashboard },
   { id: 'bhvs', label: 'Phiếu theo dõi 5S', sheetCode: 'BHVS 002/1', icon: ClipboardCheck },
   { id: 'data', label: 'Danh mục dữ liệu', sheetCode: 'DATA', icon: Database },
   { id: 'evidence', label: 'Ảnh minh chứng 5S', sheetCode: 'MINH CHỨNG 5S', icon: Camera },
+  {
+    id: 'feedback',
+    label: 'Phản ánh',
+    sheetCode: 'PHẢN ÁNH 5S',
+    icon: MessageSquareWarning,
+    adminOrSupervisorOnly: true,
+  },
   { id: 'archive', label: 'Sao lưu & Xuất bản', sheetCode: 'LƯU TRỮ 5S', icon: FileJson },
   { id: 'sheets', label: 'Google Sheets', sheetCode: 'GOOGLE SHEETS', icon: FileSpreadsheet },
   {
@@ -66,11 +81,16 @@ export function Sidebar({
   userEmail,
   userRoles,
   pendingRequestCount,
+  openFeedbackCount,
   onSignOut,
 }: SidebarProps) {
   const isAdmin = canManageAccess(userRoles);
+  const canViewFeedback = canAccessFeedback(userRoles);
   const rolesDisplay = formatRolesLabel(userRoles, 'short');
-  const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  const visibleItems = NAV_ITEMS.filter(
+    (item) =>
+      (!item.adminOnly || isAdmin) && (!item.adminOrSupervisorOnly || canViewFeedback),
+  );
 
   const handleNav = (id: TabId) => {
     onSelectTab(id);
@@ -120,6 +140,11 @@ export function Sidebar({
                   {item.id === 'access' && pendingRequestCount > 0 && (
                     <span className="font-mono text-[11px] font-bold text-amber-700 tabular-nums shrink-0">
                       {pendingRequestCount}
+                    </span>
+                  )}
+                  {item.id === 'feedback' && openFeedbackCount > 0 && (
+                    <span className="font-mono text-[11px] font-bold text-rose-700 tabular-nums shrink-0">
+                      {openFeedbackCount}
                     </span>
                   )}
                 </span>
