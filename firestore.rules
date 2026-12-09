@@ -42,17 +42,64 @@ service cloud.firestore {
       return email.lower().replace('[^a-z0-9_-]', '_');
     }
 
-    function authUserDocExists() {
-      return exists(/databases/$(database)/documents/authorizedUsers/$(emailToKey(request.auth.token.email)));
+    function authUserPath() {
+      return /databases/$(database)/documents/authorizedUsers/$(emailToKey(request.auth.token.email));
     }
 
-    function authUserData() {
-      return get(/databases/$(database)/documents/authorizedUsers/$(emailToKey(request.auth.token.email))).data;
+    function authUserDocExists() {
+      return exists(authUserPath());
     }
 
     function hasRole(data, roleName) {
       return data.role == roleName
         || ('roles' in data && data.roles is list && roleName in data.roles);
+    }
+
+    function checkActiveStatus() {
+      let data = get(authUserPath()).data;
+      return data.status == 'active';
+    }
+
+    function checkActiveRole(roleName) {
+      let data = get(authUserPath()).data;
+      return data.status == 'active' && hasRole(data, roleName);
+    }
+
+    function checkAdminOrSupervisor() {
+      let data = get(authUserPath()).data;
+      return data.status == 'active'
+        && (hasRole(data, 'admin') || hasRole(data, 'supervisor'));
+    }
+
+    function checkActiveAuditorForArea(areaId) {
+      let data = get(authUserPath()).data;
+      return data.status == 'active'
+        && hasRole(data, 'auditor')
+        && ('assignedAreaIds' in data)
+        && data.assignedAreaIds is list
+        && areaId in data.assignedAreaIds;
+    }
+
+    function checkCanSubmitSubmission(isDefaultSubmission) {
+      let data = get(authUserPath()).data;
+      return data.status == 'active'
+        && (isDefaultSubmission || hasRole(data, 'admin') || hasRole(data, 'supervisor'));
+    }
+
+    function checkCanWriteScopedArea(areaId, requireEmptyPersonnel, isEmptyPersonnel) {
+      let data = get(authUserPath()).data;
+      return data.status == 'active'
+        && (
+          hasRole(data, 'admin')
+          || hasRole(data, 'supervisor')
+          || (
+            (!requireEmptyPersonnel || isEmptyPersonnel)
+            && hasRole(data, 'auditor')
+            && ('assignedAreaIds' in data)
+            && data.assignedAreaIds is list
+            && areaId in data.assignedAreaIds
+          )
+        );
     }
 
     function isBootstrappedAdmin() {
@@ -64,27 +111,29 @@ service cloud.firestore {
       return isBootstrappedAdmin() || (
         isVerifiedUser()
         && authUserDocExists()
-        && authUserData().status == 'active'
-        && hasRole(authUserData(), 'admin')
+        && checkActiveRole('admin')
       );
     }
 
     function isSupervisor() {
       return isVerifiedUser()
         && authUserDocExists()
-        && authUserData().status == 'active'
-        && hasRole(authUserData(), 'supervisor');
+        && checkActiveRole('supervisor');
     }
 
     function isAdminOrSupervisor() {
-      return isAdmin() || isSupervisor();
+      return isBootstrappedAdmin() || (
+        isVerifiedUser()
+        && authUserDocExists()
+        && checkAdminOrSupervisor()
+      );
     }
 
     function isActiveAuthorizedUser() {
       return isBootstrappedAdmin() || (
         isVerifiedUser()
         && authUserDocExists()
-        && authUserData().status == 'active'
+        && checkActiveStatus()
       );
     }
 
@@ -92,11 +141,24 @@ service cloud.firestore {
       return isVerifiedUser()
         && isValidId(areaId)
         && authUserDocExists()
-        && authUserData().status == 'active'
-        && hasRole(authUserData(), 'auditor')
-        && ('assignedAreaIds' in authUserData())
-        && authUserData().assignedAreaIds is list
-        && areaId in authUserData().assignedAreaIds;
+        && checkActiveAuditorForArea(areaId);
+    }
+
+    function canCreateSubmission(isDefaultSubmission) {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser()
+        && authUserDocExists()
+        && checkCanSubmitSubmission(isDefaultSubmission)
+      );
+    }
+
+    function canWriteAreaDocument(areaId, requireEmptyPersonnel, isEmptyPersonnel) {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser()
+        && isValidId(areaId)
+        && authUserDocExists()
+        && checkCanWriteScopedArea(areaId, requireEmptyPersonnel, isEmptyPersonnel)
+      );
     }
 
     function isValidEmail(val) {
@@ -811,13 +873,10 @@ service cloud.firestore {
         && isValidFiveSMonthlyRecord(incoming())
         && recordId == incoming().monthKey + '__' + incoming().areaId
         && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || isSupervisor()
-          || (
-            isActiveAuditorForArea(incoming().areaId)
-            && isEmptyPersonnelMap(incoming().personnel)
-          )
+        && canWriteAreaDocument(
+          incoming().areaId,
+          true,
+          isEmptyPersonnelMap(incoming().personnel)
         );
 
       allow update: if isVerifiedUser()
@@ -911,11 +970,7 @@ service cloud.firestore {
         && isValidFiveSEvidencePhoto(incoming())
         && photoDocId == incoming().monthKey + '__' + incoming().areaId + '__' + incoming().categoryId
         && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || isSupervisor()
-          || isActiveAuditorForArea(incoming().areaId)
-        );
+        && canWriteAreaDocument(incoming().areaId, false, true);
 
       allow update: if isVerifiedUser()
         && isValidId(photoDocId)
@@ -925,7 +980,7 @@ service cloud.firestore {
         && incoming().categoryId == existing().categoryId
         && photoDocId == incoming().monthKey + '__' + incoming().areaId + '__' + incoming().categoryId
         && incoming().updatedAt == request.time
-        && (isAdminOrSupervisor() || isActiveAuditorForArea(existing().areaId))
+        && canWriteAreaDocument(existing().areaId, false, true)
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'beforeImage',
           'afterImage',
@@ -984,13 +1039,9 @@ service cloud.firestore {
         && incoming().reporterId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (
-          isAdminOrSupervisor()
-          || (
-            isActiveAuthorizedUser()
-            && incoming().status == 'open'
-            && incoming().resolutionNote == ''
-          )
+        && canCreateSubmission(
+          incoming().status == 'open'
+          && incoming().resolutionNote == ''
         );
 
       allow update: if isVerifiedUser()
@@ -1115,13 +1166,9 @@ service cloud.firestore {
         && incoming().proposerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (
-          isAdminOrSupervisor()
-          || (
-            isActiveAuthorizedUser()
-            && incoming().status == 'submitted'
-            && incoming().reviewNote == ''
-          )
+        && canCreateSubmission(
+          incoming().status == 'submitted'
+          && incoming().reviewNote == ''
         );
 
       allow update: if isVerifiedUser()

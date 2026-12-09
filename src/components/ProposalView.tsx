@@ -284,9 +284,6 @@ export function ProposalView({
       const files = Array.from(fileList).slice(0, remainingSlots);
       const compressed: string[] = [];
       for (const file of files) {
-        if (!file.type.startsWith('image/')) {
-          throw new Error('Vui lòng chỉ chọn tệp hình ảnh (JPG, PNG, WebP...).');
-        }
         const dataUrl = await compressFeedbackImageFile(file);
         compressed.push(dataUrl);
       }
