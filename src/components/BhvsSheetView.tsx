@@ -385,20 +385,20 @@ export function BhvsSheetView({
           </div>
         ) : (
           <>
-            <div className="no-print md:hidden px-4 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-medium text-teal-800">
+            <div className="no-print lg:hidden px-4 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-medium text-teal-800">
               Vuốt ngang bảng sang phải để chấm từng ngày (1–31) và xem tỷ lệ AE:AF →
             </div>
             <div className="overflow-x-auto matrix-scroll">
-              <table className="w-full border-collapse text-xs">
+              <table className="w-full border-separate border-spacing-0 text-xs">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                    <th className="md:sticky md:left-0 md:z-20 bg-slate-50 py-2.5 px-2.5 text-center font-semibold border-r border-slate-200 w-9">
+                  <tr className="bg-slate-50 text-slate-600">
+                    <th className="md:sticky md:left-0 md:z-20 bg-slate-50 py-2.5 px-1.5 text-center font-semibold border-b border-r border-slate-200 w-[42px] min-w-[42px] max-w-[42px] box-border">
                       STT
                     </th>
-                    <th className="md:sticky md:left-9 md:z-20 bg-slate-50 py-2.5 px-3 text-left font-semibold border-r border-slate-200 min-w-[180px] sm:min-w-[210px] max-w-[240px]">
+                    <th className="md:sticky md:left-[42px] md:z-20 md:shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] bg-slate-50 py-2.5 px-3 text-left font-semibold border-b border-r border-slate-200 min-w-[180px] sm:min-w-[210px] max-w-[240px] box-border">
                       Vị trí / Thiết bị &amp; Người thực hiện
                     </th>
-                    <th className="py-2.5 px-2 text-left font-semibold border-r border-slate-200 whitespace-nowrap">
+                    <th className="py-2.5 px-2.5 text-left font-semibold border-b border-r border-slate-200 whitespace-nowrap bg-slate-50">
                       Định kỳ
                     </th>
                     {daysArray.map((day) => {
@@ -409,12 +409,12 @@ export function BhvsSheetView({
                       return (
                         <th
                           key={day}
-                          className={`py-2 px-0.5 text-center border-r border-slate-200 min-w-[28px] ${
+                          className={`py-2 px-1 text-center border-b border-r border-slate-200 w-[36px] min-w-[36px] box-border ${
                             isSunday
                               ? 'bg-slate-100/90 text-slate-400'
                               : isFriday || isLastDay
-                                ? 'bg-teal-50/70 text-teal-900'
-                                : 'text-slate-700'
+                                ? 'bg-teal-50/80 text-teal-900'
+                                : 'bg-slate-50 text-slate-700'
                           }`}
                         >
                           <div className="font-mono font-semibold leading-tight tabular-nums">{day}</div>
@@ -422,27 +422,27 @@ export function BhvsSheetView({
                         </th>
                       );
                     })}
-                    <th className="md:sticky md:right-[98px] md:z-20 py-2.5 px-2.5 text-right font-semibold bg-slate-100 border-l border-slate-300 whitespace-nowrap w-[76px]">
+                    <th className="lg:sticky lg:right-[116px] lg:z-20 lg:shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.12)] py-2.5 px-2.5 text-right font-semibold bg-slate-100 border-b border-slate-200 border-l-2 border-l-slate-300 border-r border-r-slate-200 whitespace-nowrap w-[88px] min-w-[88px] max-w-[88px] box-border">
                       Tỷ lệ (AE)
                     </th>
-                    <th className="md:sticky md:right-0 md:z-20 py-2.5 px-2.5 text-left font-semibold bg-slate-100 border-l border-slate-200 whitespace-nowrap w-[98px]">
+                    <th className="lg:sticky lg:right-0 lg:z-20 py-2.5 px-2.5 text-left font-semibold bg-slate-100 border-b border-slate-200 whitespace-nowrap w-[116px] min-w-[116px] max-w-[116px] box-border">
                       Trạng thái
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody>
                   {areaItems.map((item, idx) => {
                     const itemCompliance = computeItemCompliance(item, checksMap, year, month);
                     return (
-                      <tr key={item.id} className="hover:bg-slate-50/70">
-                        <td className="md:sticky md:left-0 md:z-10 bg-white py-2 px-2.5 text-center font-mono text-slate-500 border-r border-slate-200 tabular-nums">
+                      <tr key={item.id} className="group hover:bg-slate-50/80">
+                        <td className="md:sticky md:left-0 md:z-10 bg-white group-hover:bg-slate-50 py-2 px-1.5 text-center font-mono text-slate-500 border-b border-r border-slate-200 tabular-nums w-[42px] min-w-[42px] max-w-[42px] box-border">
                           {idx + 1}
                         </td>
-                        <td className="md:sticky md:left-9 md:z-10 bg-white py-2 px-3 border-r border-slate-200">
+                        <td className="md:sticky md:left-[42px] md:z-10 md:shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] bg-white group-hover:bg-slate-50 py-2 px-3 border-b border-r border-slate-200 min-w-[180px] sm:min-w-[210px] max-w-[240px] box-border">
                           <div className="font-medium text-slate-900 leading-snug">{item.equipment}</div>
                           <div className="text-[11px] text-slate-500 mt-0.5">{item.assignee}</div>
                         </td>
-                        <td className="py-2 px-2 border-r border-slate-200 whitespace-nowrap text-slate-700 font-medium">
+                        <td className="py-2 px-2.5 border-b border-r border-slate-200 whitespace-nowrap text-slate-700 font-medium">
                           {FREQUENCY_LABELS[item.frequency]}
                         </td>
                         {daysArray.map((day) => {
@@ -454,8 +454,8 @@ export function BhvsSheetView({
                             return (
                               <td
                                 key={day}
-                                className={`p-0.5 text-center border-r border-slate-100 select-none ${
-                                  wd === 'CN' ? 'bg-slate-100/60' : 'bg-slate-50/40'
+                                className={`p-1 text-center border-b border-r border-slate-200/80 select-none w-[36px] min-w-[36px] box-border ${
+                                  wd === 'CN' ? 'bg-slate-100/75' : 'bg-slate-50/50'
                                 }`}
                               >
                                 <span className="text-slate-300 font-mono" aria-label="Không áp dụng">
@@ -468,7 +468,7 @@ export function BhvsSheetView({
                           return (
                             <td
                               key={day}
-                              className="p-0.5 text-center border-r border-slate-100"
+                              className="p-1 text-center border-b border-r border-slate-200/80 w-[36px] min-w-[36px] box-border"
                             >
                               <button
                                 type="button"
@@ -484,28 +484,28 @@ export function BhvsSheetView({
                                 onClick={() =>
                                   canEditSelectedArea && onToggleCheck(selectedArea.id, item.id, day)
                                 }
-                                className={`w-5 h-5 mx-auto rounded border flex items-center justify-center transition-colors ${
+                                className={`w-6 h-6 mx-auto rounded-[5px] border-2 flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 ${
                                   checked
                                     ? canEditSelectedArea
-                                      ? 'bg-teal-700 border-teal-700 text-white hover:bg-teal-800'
-                                      : 'bg-teal-700/65 border-teal-700/65 text-white cursor-not-allowed'
+                                      ? 'bg-teal-700 border-teal-800 text-white shadow-xs hover:bg-teal-800 hover:border-teal-900 active:scale-95'
+                                      : 'bg-teal-700/60 border-teal-700/60 text-white cursor-not-allowed'
                                     : canEditSelectedArea
-                                      ? 'bg-white border-slate-300 text-transparent hover:border-teal-600'
-                                      : 'bg-slate-50 border-slate-200 text-transparent cursor-not-allowed'
+                                      ? 'bg-white border-slate-600 text-transparent shadow-xs hover:border-teal-700 hover:bg-teal-50 hover:scale-105 active:scale-95'
+                                      : 'bg-slate-100 border-slate-300 text-transparent cursor-not-allowed'
                                 }`}
                               >
-                                <Check className="w-3 h-3 stroke-[2.75]" />
+                                <Check className="w-3.5 h-3.5 stroke-[3.25]" />
                               </button>
                             </td>
                           );
                         })}
-                        <td className="md:sticky md:right-[98px] md:z-10 py-2 px-2.5 text-right font-mono font-semibold text-slate-900 bg-slate-50 border-l border-slate-300 tabular-nums whitespace-nowrap">
+                        <td className="lg:sticky lg:right-[116px] lg:z-10 lg:shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.12)] py-2 px-2.5 text-right font-mono font-semibold text-slate-900 bg-slate-50 border-b border-slate-200 border-l-2 border-l-slate-300 border-r border-r-slate-200 tabular-nums whitespace-nowrap w-[88px] min-w-[88px] max-w-[88px] box-border">
                           {itemCompliance.rate.toFixed(1)}%
                           <span className="block text-[10px] font-normal text-slate-400">
                             {itemCompliance.completed}/{itemCompliance.totalApplicable}
                           </span>
                         </td>
-                        <td className="md:sticky md:right-0 md:z-10 py-2 px-2.5 bg-slate-50 border-l border-slate-200 whitespace-nowrap">
+                        <td className="lg:sticky lg:right-0 lg:z-10 py-2 px-2.5 bg-slate-50 border-b border-slate-200 whitespace-nowrap w-[116px] min-w-[116px] max-w-[116px] box-border">
                           <span
                             className={`font-semibold ${
                               itemCompliance.status === 'pass'
