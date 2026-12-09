@@ -458,7 +458,7 @@ export function FeedbackView({
               : 'PHẢN ÁNH 5S · GỬI PHẢN ÁNH MỚI'}
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-            Phản ánh hiện trường 5S
+            Phản ánh
           </h1>
           <p className="mt-1 text-sm text-slate-600 max-w-2xl">
             {canViewContent
