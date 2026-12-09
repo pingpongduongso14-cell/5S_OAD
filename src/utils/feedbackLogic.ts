@@ -428,28 +428,101 @@ export function buildDepartmentHeadEmailDraft(
   };
 }
 
+export const MAX_MAILTO_URL_LENGTH = 1850;
+export const MAX_WEBMAIL_URL_LENGTH = 3600;
+
+const TRUNCATED_MAIL_NOTE =
+  '\n\n[Nội dung đã được rút gọn theo giới hạn liên kết email. Vui lòng dán toàn bộ từ nút "Sao chép nội dung" hoặc dùng "Gửi trực tiếp qua Gmail".]';
+
+function fitBodyToUrlBudget(
+  prefixUrl: string,
+  bodyParamPrefix: string,
+  body: string,
+  maxUrlLength: number,
+  encodeFn: (val: string) => string,
+): { url: string; truncated: boolean } {
+  const fullUrl = `${prefixUrl}${bodyParamPrefix}${encodeFn(body)}`;
+  if (fullUrl.length <= maxUrlLength) {
+    return { url: fullUrl, truncated: false };
+  }
+
+  const encodedNote = encodeFn(TRUNCATED_MAIL_NOTE);
+  const availableForEncodedBody =
+    maxUrlLength - prefixUrl.length - bodyParamPrefix.length - encodedNote.length;
+
+  if (availableForEncodedBody <= 0) {
+    return { url: `${prefixUrl}${bodyParamPrefix}${encodedNote}`.slice(0, maxUrlLength), truncated: true };
+  }
+
+  // Binary search max character prefix whose encoded form fits the URL length budget
+  let low = 0;
+  let high = body.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (encodeFn(body.slice(0, mid)).length <= availableForEncodedBody) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+
+  const trimmedBody = `${body.slice(0, low).trimEnd()}${TRUNCATED_MAIL_NOTE}`;
+  return {
+    url: `${prefixUrl}${bodyParamPrefix}${encodeFn(trimmedBody)}`,
+    truncated: true,
+  };
+}
+
 export function buildMailtoUrl(draft: FeedbackEmailDraft): string {
   const params: string[] = [];
   if (draft.cc.trim()) {
     params.push(`cc=${encodeURIComponent(draft.cc.trim())}`);
   }
   params.push(`subject=${encodeURIComponent(draft.subject)}`);
-  params.push(`body=${encodeURIComponent(draft.body)}`);
-  return `mailto:${encodeURIComponent(draft.to.trim())}?${params.join('&')}`;
+  const prefix = `mailto:${encodeURIComponent(draft.to.trim())}?${params.join('&')}`;
+  return fitBodyToUrlBudget(prefix, '&body=', draft.body, MAX_MAILTO_URL_LENGTH, encodeURIComponent)
+    .url;
+}
+
+export function isMailtoBodyTruncated(draft: FeedbackEmailDraft): boolean {
+  const params: string[] = [];
+  if (draft.cc.trim()) {
+    params.push(`cc=${encodeURIComponent(draft.cc.trim())}`);
+  }
+  params.push(`subject=${encodeURIComponent(draft.subject)}`);
+  const prefix = `mailto:${encodeURIComponent(draft.to.trim())}?${params.join('&')}`;
+  return fitBodyToUrlBudget(prefix, '&body=', draft.body, MAX_MAILTO_URL_LENGTH, encodeURIComponent)
+    .truncated;
 }
 
 export function buildGmailComposeUrl(draft: FeedbackEmailDraft): string {
-  const params = new URLSearchParams({
+  const baseParams = new URLSearchParams({
     view: 'cm',
     fs: '1',
     to: draft.to.trim(),
     su: draft.subject,
-    body: draft.body,
   });
   if (draft.cc.trim()) {
-    params.set('cc', draft.cc.trim());
+    baseParams.set('cc', draft.cc.trim());
   }
-  return `https://mail.google.com/mail/?${params.toString()}`;
+  const prefix = `https://mail.google.com/mail/?${baseParams.toString()}`;
+  const encodeQueryVal = (val: string) => new URLSearchParams({ b: val }).toString().slice(2);
+  return fitBodyToUrlBudget(prefix, '&body=', draft.body, MAX_WEBMAIL_URL_LENGTH, encodeQueryVal)
+    .url;
+}
+
+export function buildOutlookWebComposeUrl(draft: FeedbackEmailDraft): string {
+  const baseParams = new URLSearchParams({
+    to: draft.to.trim(),
+    subject: draft.subject,
+  });
+  if (draft.cc.trim()) {
+    baseParams.set('cc', draft.cc.trim());
+  }
+  const prefix = `https://outlook.office.com/mail/deeplink/compose?${baseParams.toString()}`;
+  const encodeQueryVal = (val: string) => new URLSearchParams({ b: val }).toString().slice(2);
+  return fitBodyToUrlBudget(prefix, '&body=', draft.body, MAX_WEBMAIL_URL_LENGTH, encodeQueryVal)
+    .url;
 }
 
 export interface FeedbackFilterCriteria {

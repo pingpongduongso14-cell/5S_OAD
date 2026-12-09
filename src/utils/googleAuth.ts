@@ -28,7 +28,10 @@ import {
 
 export const SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/gmail.send',
 ] as const;
+
+export const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 
 export const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 
@@ -65,6 +68,8 @@ for (const scope of SCOPES) {
 let isSigningIn = false;
 // Strictly in-memory OAuth access token cache (never written to localStorage/sessionStorage).
 let cachedAccessToken: string | null = null;
+let cachedGmailAccessToken: string | null = null;
+let cachedGmailSenderEmail: string | null = null;
 
 function isRunningInIframe(): boolean {
   if (typeof window === 'undefined') return false;
@@ -99,10 +104,14 @@ export function initAuth(
         onAuthSuccess?.(user, cachedAccessToken);
       } else if (!isSigningIn) {
         cachedAccessToken = null;
+        cachedGmailAccessToken = null;
+        cachedGmailSenderEmail = null;
         onAuthFailure?.();
       }
     } else {
       cachedAccessToken = null;
+      cachedGmailAccessToken = null;
+      cachedGmailSenderEmail = null;
       onAuthFailure?.();
     }
   });
@@ -222,7 +231,46 @@ export async function googleSignIn(): Promise<{ user: User; accessToken: string 
       throw new Error('Không thể lấy mã truy cập Google Sheets từ phiên đăng nhập.');
     }
     cachedAccessToken = credential.accessToken;
+    cachedGmailAccessToken = credential.accessToken;
+    cachedGmailSenderEmail = result.user.email ?? null;
     return { user: result.user, accessToken: cachedAccessToken };
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+export async function signInForGmailSend(options?: {
+  forceConsent?: boolean;
+}): Promise<{ user: User; accessToken: string; senderEmail: string | null }> {
+  const env = detectMobileBrowserEnv(getCurrentUserAgent());
+  if (env.isInAppBrowser) {
+    throw new Error(
+      `Trình duyệt trong ${env.inAppName || 'ứng dụng'} không hỗ trợ cửa sổ đăng nhập Google. Vui lòng mở ứng dụng bằng Safari hoặc Chrome, hoặc dùng nút Sao chép / Mở Gmail Web bên dưới.`,
+    );
+  }
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({
+    prompt: options?.forceConsent ? 'consent select_account' : 'select_account',
+  });
+  for (const scope of SCOPES) {
+    provider.addScope(scope);
+  }
+
+  try {
+    isSigningIn = true;
+    const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      throw new Error('Không thể lấy phiên gửi Gmail từ Google. Vui lòng thử lại.');
+    }
+    cachedAccessToken = credential.accessToken;
+    cachedGmailAccessToken = credential.accessToken;
+    cachedGmailSenderEmail = result.user.email ?? null;
+    return {
+      user: result.user,
+      accessToken: cachedGmailAccessToken,
+      senderEmail: cachedGmailSenderEmail,
+    };
   } finally {
     isSigningIn = false;
   }
@@ -232,11 +280,26 @@ export async function getAccessToken(): Promise<string | null> {
   return cachedAccessToken;
 }
 
+export function getGmailAccessToken(): string | null {
+  return cachedGmailAccessToken;
+}
+
+export function getGmailSenderEmail(): string | null {
+  return cachedGmailSenderEmail;
+}
+
 export function clearAccessToken(): void {
   cachedAccessToken = null;
+}
+
+export function clearGmailAccessToken(): void {
+  cachedGmailAccessToken = null;
+  cachedGmailSenderEmail = null;
 }
 
 export async function logout(): Promise<void> {
   await auth.signOut();
   cachedAccessToken = null;
+  cachedGmailAccessToken = null;
+  cachedGmailSenderEmail = null;
 }

@@ -2,12 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Camera,
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
   Edit3,
-  ExternalLink,
   FlaskConical,
   Layers,
   Loader2,
@@ -35,8 +32,6 @@ import {
   MAX_FEEDBACK_IMAGES,
   MAX_RESOLUTION_NOTE_LENGTH,
   buildDepartmentHeadEmailDraft,
-  buildGmailComposeUrl,
-  buildMailtoUrl,
   computeFeedbackStats,
   filterFeedbackRecords,
   formatFeedbackDateTime,
@@ -52,6 +47,7 @@ import {
 } from '../utils/feedbackLogic';
 import { sortAreasByCode } from '../utils/fiveSLogic';
 import { compressFeedbackImageFile } from '../utils/storage';
+import { DepartmentHeadEmailModal } from './DepartmentHeadEmailModal';
 
 interface FeedbackViewProps {
   areas: Area[];
@@ -76,8 +72,6 @@ interface LightboxState {
   index: number;
   caption: string;
 }
-
-const EMAIL_SIMPLE_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function FeedbackView({
   areas,
@@ -119,7 +113,7 @@ export function FeedbackView({
   // Session confirmation & Email draft modal state
   const [lastSubmittedFeedback, setLastSubmittedFeedback] = useState<FeedbackRecord | null>(null);
   const [emailDraft, setEmailDraft] = useState<FeedbackEmailDraft | null>(null);
-  const [copiedDraft, setCopiedDraft] = useState(false);
+  const [emailDraftAttachments, setEmailDraftAttachments] = useState<string[]>([]);
 
   // Department Head email settings state (Admin & Supervisor only)
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -215,15 +209,13 @@ export function FeedbackView({
     setFilterSeverity('all');
   };
 
-  // Escape key closes modal, email draft, or lightbox
+  // Escape key closes create/edit modal or lightbox (email modal handles its own Escape)
   useEffect(() => {
-    if (!modalOpen && !lightbox && !emailDraft) return;
+    if ((!modalOpen && !lightbox) || emailDraft) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (lightbox) {
           setLightbox(null);
-        } else if (emailDraft) {
-          setEmailDraft(null);
         } else if (!saving) {
           setModalOpen(false);
         }
@@ -237,7 +229,7 @@ export function FeedbackView({
     const origin =
       typeof window !== 'undefined' && window.location.origin ? window.location.origin : '';
     const draft = buildDepartmentHeadEmailDraft(record, emailSettings, origin);
-    setCopiedDraft(false);
+    setEmailDraftAttachments(record.images ?? []);
     setEmailDraft(draft);
   };
 
@@ -454,43 +446,6 @@ export function FeedbackView({
       setSettingsSaving(false);
     }
   };
-
-  const handleCopyEmailDraft = async () => {
-    if (!emailDraft) return;
-    const textBlock = [
-      `Đến: ${emailDraft.to}`,
-      emailDraft.cc ? `CC: ${emailDraft.cc}` : '',
-      `Tiêu đề: ${emailDraft.subject}`,
-      '',
-      emailDraft.body,
-    ]
-      .filter((line, idx) => idx !== 1 || Boolean(line))
-      .join('\n');
-
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(textBlock);
-      } else {
-        const area = document.createElement('textarea');
-        area.value = textBlock;
-        area.setAttribute('readonly', '');
-        area.style.position = 'fixed';
-        area.style.opacity = '0';
-        document.body.appendChild(area);
-        area.select();
-        document.execCommand('copy');
-        document.body.removeChild(area);
-      }
-      setCopiedDraft(true);
-      window.setTimeout(() => setCopiedDraft(false), 3000);
-    } catch {
-      setCopiedDraft(false);
-    }
-  };
-
-  const isDraftEmailValid = Boolean(
-    emailDraft && EMAIL_SIMPLE_PATTERN.test(emailDraft.to.trim()),
-  );
 
   return (
     <div className="space-y-6">
@@ -1565,182 +1520,18 @@ export function FeedbackView({
         </div>
       )}
 
-      {/* Email Department Head Notification Modal (supports Company Mail & Gmail Web) */}
+      {/* Email Department Head Notification Modal (Direct Gmail API + Company Mail / Webmail fallbacks) */}
       {emailDraft && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50"
-          onClick={() => setEmailDraft(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="email-draft-modal-title"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl max-h-[90dvh] flex flex-col bg-white rounded-xl border border-slate-200 shadow-2xl overflow-hidden"
-          >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700 border border-teal-200">
-                  <Mail className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <h2 id="email-draft-modal-title" className="text-base font-bold text-slate-900">
-                    Gửi nội dung phản ánh đến Trưởng phòng
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Hỗ trợ gửi qua phần mềm mail công ty (Outlook/Mail) hoặc Gmail Web
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEmailDraft(null)}
-                aria-label="Đóng hộp thoại gửi email"
-                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="mail-draft-to"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    Đến (Email Google hoặc Công ty) <span className="text-rose-600">*</span>
-                  </label>
-                  <input
-                    id="mail-draft-to"
-                    type="email"
-                    value={emailDraft.to}
-                    onChange={(e) =>
-                      setEmailDraft((prev) => (prev ? { ...prev, to: e.target.value } : prev))
-                    }
-                    placeholder="vutha@case-smq.vn"
-                    className="w-full px-3 py-2 font-mono text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="mail-draft-cc"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    CC (tùy chọn)
-                  </label>
-                  <input
-                    id="mail-draft-cc"
-                    type="text"
-                    value={emailDraft.cc}
-                    onChange={(e) =>
-                      setEmailDraft((prev) => (prev ? { ...prev, cc: e.target.value } : prev))
-                    }
-                    placeholder="giam.sat@case-smq.vn"
-                    className="w-full px-3 py-2 font-mono text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="mail-draft-subject"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
-                >
-                  Tiêu đề email
-                </label>
-                <input
-                  id="mail-draft-subject"
-                  type="text"
-                  value={emailDraft.subject}
-                  onChange={(e) =>
-                    setEmailDraft((prev) => (prev ? { ...prev, subject: e.target.value } : prev))
-                  }
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="mail-draft-body"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
-                >
-                  Nội dung phản ánh
-                </label>
-                <textarea
-                  id="mail-draft-body"
-                  rows={8}
-                  value={emailDraft.body}
-                  onChange={(e) =>
-                    setEmailDraft((prev) => (prev ? { ...prev, body: e.target.value } : prev))
-                  }
-                  className="w-full px-3 py-2 text-xs font-mono leading-relaxed border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600 resize-y"
-                />
-              </div>
-
-              {!isDraftEmailValid && (
-                <div
-                  role="alert"
-                  className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>Vui lòng nhập địa chỉ email người nhận hợp lệ trước khi gửi.</span>
-                </div>
-              )}
-            </div>
-
-            <div className="shrink-0 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 px-5 py-3.5 border-t border-slate-200 bg-slate-50/70">
-              <button
-                type="button"
-                onClick={() => void handleCopyEmailDraft()}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
-              >
-                {copiedDraft ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    Đã sao chép nội dung
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    Sao chép nội dung
-                  </>
-                )}
-              </button>
-
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
-                {isDraftEmailValid && (
-                  <>
-                    <a
-                      href={buildGmailComposeUrl(emailDraft)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Gửi qua Gmail Web
-                    </a>
-                    <a
-                      href={buildMailtoUrl(emailDraft)}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 transition-colors"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      Mở ứng dụng Email (Công ty / Mail)
-                    </a>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setEmailDraft(null)}
-                  className="w-full sm:w-auto px-3 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 text-center"
-                >
-                  Đóng
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <DepartmentHeadEmailModal
+          kind="feedback"
+          draft={emailDraft}
+          attachments={emailDraftAttachments}
+          onChangeDraft={setEmailDraft}
+          onClose={() => {
+            setEmailDraft(null);
+            setEmailDraftAttachments([]);
+          }}
+        />
       )}
 
       {/* Full-size Photo Lightbox */}
